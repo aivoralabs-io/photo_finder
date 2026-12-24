@@ -180,6 +180,7 @@ module PhotoFinder
 
     def plain(html) = CGI.unescapeHTML(html.to_s.gsub(/<[^>]*>/, ' ')).gsub(/[[:space:]]+/, ' ').strip
 
-    def text(*parts) = parts.flatten.compact.join(' ')
+    # The title first, then the tags: the beginning weighs more.
+    def text(*parts) = parts.flatten.compact.join(', ')
   end
 end

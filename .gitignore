@@ -4,3 +4,5 @@
 /.bundle/
 /vendor/
 .DS_Store
+/measure/answers/
+/measure/out/

@@ -17,24 +17,18 @@ module PhotoFinder
     end
 
     def call(spares: [])
-      @wrong = []
-      @later = false
-      searches = [-> { spares.map { Photo.of(_1) } }, -> { library }, *@task.phrases.map { |words| -> { banks(words) } }]
-      searches.each do |search|
-        result = first_good(search.call)
+      searches(spares) do |photos|
+        result = first_good(photos)
         return result if result
       end
       gradient
     end
 
-    # The photos find would try, in the same order, without a file of any: those of the first words that have some. When there are
-    # none because the banks did not answer — Busy.
+    # The photos find would try, in the same order, without a file of any: those of the first words that have good ones. When
+    # there are none because the banks did not answer — Busy.
     def candidates(count)
-      @wrong = []
-      @later = false
-      searches = [-> { library }, *@task.phrases.map { |words| -> { banks(words) } }]
-      searches.each do |search|
-        photos = search.call.reject { avoided?(_1) || @taken.include?(_1.name) }
+      searches([]) do |found|
+        photos = found.reject { avoided?(_1) || @taken.include?(_1.name) }
         return photos.first(count) if photos.any?
       end
       raise Busy, @wrong.uniq.join('; ') if @later
@@ -44,13 +38,25 @@ module PhotoFinder
 
     private
 
+    # What to try, list by list: the spares, the library, the photos for each of the words when there is a good one among
+    # them; at the end those that will do, of all the words, the best first.
+    def searches(spares)
+      @wrong = []
+      @later = false
+      yield spares.map { Photo.of(_1) }
+      yield library
+      weak = []
+      @task.phrases.each do |words|
+        photos = banks(words)
+        photos.any? && photos.first.score >= Words::GOOD ? yield(photos) : weak.concat(photos)
+      end
+      yield weak.uniq(&:name).sort_by.with_index { |photo, i| [-photo.score, i] }
+    end
+
     def library
       rows = Array(PhotoFinder.config.library&.call(@task)).map { Photo.of(_1) }
-      judged(rows.reject { |photo| Words.names?(photo.about, unwanted) }) do |photo|
-        @task.phrases.map do
-          Words.score(photo.about, _1)
-        end.max
-      end
+      rows = rows.reject { |photo| Words.names?(photo.about, unwanted) }
+      judged(rows) { |photo| @task.phrases.map { |words| score(photo, words) }.max }
     rescue StandardError => e
       PhotoFinder.log(:warn, "the library: #{e.class}")
       []
@@ -63,16 +69,18 @@ module PhotoFinder
         @wrong << 'no bank is on'
         return []
       end
-      photos, errors = Banks.photos(words, @task) { |photo| fits?(photo) && Words.score(photo.about, words) >= Words::LEAST }
+      photos, errors = Banks.photos(words, @task) { |photo| fits?(photo) && score(photo, words) >= Words::LEAST }
       @later ||= errors.any?(Busy)
       @wrong.concat(errors.map(&:message))
-      judged(photos) { Words.score(_1.about, words) }
+      judged(photos) { score(_1, words) }
     end
 
     def judged(photos)
       photos.each { _1.score = yield _1 }
       photos.select { _1.score >= Words::LEAST }.sort_by.with_index { |photo, i| [-photo.score, i] }
     end
+
+    def score(photo, words) = Words.score(photo.about, words, context: @task.context, colours: @task.named_colours)
 
     def unwanted = @task.unwanted + PhotoFinder.config.exclude
 
@@ -131,7 +139,8 @@ module PhotoFinder
     end
 
     def result(body, picture, about)
-      told = { 'words' => @task.see, 'width' => picture.width, 'height' => picture.height, 'bytes' => body.bytesize }.merge(about)
+      told = { 'words' => @task.see, 'width' => picture.width, 'height' => picture.height, 'bytes' => body.bytesize,
+               'task' => @task.to_h }.merge(about)
       Result.new(ident: @task.ident, body: body, extension: picture.extension, about: told.reject do |_, value|
         value.nil? || value == []
       end)

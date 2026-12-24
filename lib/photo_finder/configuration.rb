@@ -19,10 +19,11 @@ module PhotoFinder
     # max_bytes: the largest file taken; download_timeout: seconds for one file
     # pause: seconds between two downloads from one host; repeats: seconds before each repeat of one refused as too many
     # check: a block given the bytes and the extension of a file; false — the next candidate is taken
+    # user_agent: how the application calls itself to the banks: 'my-app/1.0 (+https://…)'; nil — the name and the page of the gem
     # wrap_thread: a block called around the work of each thread of the gem
     # resolver: a block given the name of a host, its addresses; nil — those of the system
     attr_accessor :keys, :key_store, :folder, :banks, :library, :exclude, :within, :limits, :max_bytes, :download_timeout, :pause,
-                  :repeats, :logger, :check, :wrap_thread, :resolver
+                  :repeats, :logger, :check, :wrap_thread, :resolver, :user_agent
     attr_writer :store
 
     def initialize

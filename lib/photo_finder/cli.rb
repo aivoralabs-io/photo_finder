@@ -13,6 +13,7 @@ module PhotoFinder
         photo_finder find --see "cup of coffee" --out photos
         photo_finder find tasks/cup.yml --out photos
         photo_finder find tasks --out photos
+        photo_finder another photos/cup.jpg    another photo instead of this one
 
       photo_finder find --help tells of the options.
     TEXT
@@ -30,6 +31,7 @@ module PhotoFinder
       args = args.dup
       case (command = args.shift)
       when 'find' then find(args)
+      when 'another' then another(args)
       when '--version', '-v' then say(VERSION)
       when nil, 'help', '--help', '-h' then say(HELP)
       else wrong("no command #{command}")
@@ -67,6 +69,31 @@ module PhotoFinder
       result = PhotoFinder.find(from || told[:words])
       line(result.ident, result.write(told[:out]), result)
       0
+    end
+
+    def another(args)
+      told = {}
+      parser = OptionParser.new do |all|
+        all.banner = 'photo_finder another <picture> [<picture>…] [options]'
+        all.on('--env FILE', 'a file with the keys, NAME=value') { told[:env] = _1 }
+        all.on('-h', '--help') { told[:help] = true }
+      end
+      parser.parse!(args)
+      return say(parser.help) if told[:help]
+      return wrong('another instead of which picture?') if args.empty?
+
+      prepare!(told)
+      args.map { another?(_1) }.all? ? 0 : 1
+    end
+
+    def another?(path)
+      result = PhotoFinder.another(path)
+      if result.placeholder?
+        @err.puts("#{path}: stays, there is no other (#{result.about['reason']})")
+        return false
+      end
+      line(result.ident, path, result)
+      true
     end
 
     def options(told)

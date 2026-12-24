@@ -48,6 +48,17 @@ module PhotoFinder
       Finder.new(Task.read(task || words), taken: taken).candidates(count)
     end
 
+    # Another photo instead of one that a person does not like: its spares first, then a new search; those shown before do not
+    # come again. photo: a Result, or the path of the picture that find wrote — then the new one is written in its place. When
+    # there is no other, a gradient is given back and the file stays as it was.
+    def another(photo, taken: Taken.new)
+      about, folder = photo.is_a?(Result) ? [photo.about, nil] : Result.about(photo)
+      task = Task.new(about['task']).without([about['page'] || about['url'] || about['path']])
+      result = Finder.new(task, taken: taken).call(spares: Array(about['spares']))
+      result.write(folder) if folder && !result.placeholder?
+      result
+    end
+
     # Every task of a folder.
     def find_all(folder, out:, **) = Batch.new(folder, out: out, **).call
 

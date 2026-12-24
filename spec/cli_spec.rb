@@ -8,7 +8,7 @@ RSpec.describe PhotoFinder::CLI do
 
   before do
     PhotoFinder.config.folder = File.join(folder, 'cache')
-    answers(pixabay, hits(one: 'coffee, cup', two: 'coffee, cup'))
+    answers(pixabay, hits(one: 'coffee, cup, black', two: 'coffee, cup, black'))
     %w[one two].each { file(_1) }
     keys(PIXABAY_API_KEY: 'pixa-secret')
   end
@@ -37,7 +37,7 @@ RSpec.describe PhotoFinder::CLI do
   it 'finds for every task of a folder, a photo for each, and looks again only for what is worth it' do
     PhotoFinder.config.banks = [:pixabay]
     task('cup', 'see: cup of coffee')
-    task('hall/cup', 'see: white cup of coffee')
+    task('hall/cup', 'see: cup of black coffee')
     task('dragon', 'see: dragon')
     task('wrong', 'look: cup')
 
@@ -56,6 +56,18 @@ RSpec.describe PhotoFinder::CLI do
     expect(run('find', tasks, '--out', photos, '--again')).to eq(0)
     expect(about('dragon')).to include('file' => 'dragon.jpg')
     expect(File.exist?(File.join(photos, 'dragon.png'))).to be(false)
+  end
+
+  it 'finds another instead of a photo' do
+    PhotoFinder.config.banks = [:pixabay]
+    run('find', '--see', 'cup of coffee', '--out', photos)
+    path = File.join(photos, 'cup-of-coffee.jpg')
+
+    expect(run('another', path)).to eq(0)
+    expect(about('cup-of-coffee')['page']).to eq('https://pixabay.com/photos/two/')
+    expect(run('another', path)).to eq(1)
+    expect(err.string).to include('stays, there is no other')
+    expect(run('another')).to eq(2)
   end
 
   it 'does not write over a task' do

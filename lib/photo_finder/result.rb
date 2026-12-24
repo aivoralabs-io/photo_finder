@@ -4,9 +4,21 @@ require 'fileutils'
 
 module PhotoFinder
   # What was found: the bytes as the bank gave them, their extension, and what is told of them (about): bank, page, author,
-  # licence, credit, width, height, bytes, score, words, spares; of a gradient — placeholder: true, reason, and later: true
+  # licence, credit, width, height, bytes, score, words, task, spares; of a gradient — placeholder: true, reason, and later: true
   # when a bank was down or off and it is worth asking again.
   Result = Struct.new(:ident, :body, :extension, :about, keyword_init: true) do
+    # What a search before wrote: the path of the picture or of the <ident>.yml beside it. => [about, the folder]
+    def self.about(path)
+      path = File.expand_path(path)
+      file = path.end_with?('.yml') ? path : "#{path.delete_suffix(File.extname(path))}.yml"
+      about = YAML.safe_load_file(file)
+      raise Error, "#{file}: not written by this gem" unless about.is_a?(Hash) && about['task'].is_a?(Hash)
+
+      [about, file.delete_suffix("/#{about['task']['ident']}.yml")]
+    rescue SystemCallError, Psych::Exception => e
+      raise Error, "#{file}: #{e.class}"
+    end
+
     def placeholder? = about['placeholder'] == true
     def later? = about['later'] == true
     def spares = Array(about['spares'])

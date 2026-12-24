@@ -6,6 +6,7 @@ module PhotoFinder
   #   see: cup of coffee              # what must be seen, in English
   #   not: [jug, teapot]              # what must not be there
   #   neighbours: [espresso cup]      # what may stand for it, in this order, when it is not found
+  #   context: [footwear, shop]       # of these one at least must be named: the word of the thing has other meanings
   #   shape: wide                     # wide | tall | square | any
   #   min_width: 1200
   #   min_height: 600
@@ -14,7 +15,7 @@ module PhotoFinder
   #   credit: false                   # true — photos whose author must be named are let in
   #   colours: ['#7a5c3e']            # for the gradient, when nothing is found
   class Task
-    KEYS = %w[ident see not neighbours shape min_width min_height avoid kind credit colours].freeze
+    KEYS = %w[ident see not neighbours context shape min_width min_height avoid kind credit colours].freeze
     KINDS = %w[photo art history nature space silhouette].freeze
     # the least size of each shape
     SHAPES = { 'wide' => [1200, 600], 'tall' => [700, 900], 'square' => [800, 800], 'any' => [800, 600] }.freeze
@@ -37,15 +38,18 @@ module PhotoFinder
       raise TaskError, "#{from}: #{e.class}"
     end
 
-    attr_reader :ident, :see, :neighbours, :avoid, :shape, :min_width, :min_height, :kind, :colours
+    attr_reader :ident, :see, :neighbours, :context, :avoid, :shape, :min_width, :min_height, :kind, :colours
 
     def initialize(told)
       told = told.transform_keys(&:to_s)
       unknown = told.keys - KEYS
       raise TaskError, "unknown in the task: #{unknown.join(', ')}. Known: #{KEYS.join(', ')}" if unknown.any?
 
+      @told = told.compact
       @see = told['see'].to_s.strip
-      @not, @neighbours, @avoid, @colours = told.values_at('not', 'neighbours', 'avoid', 'colours').map { list(_1) }
+      @not, @neighbours, @context, @avoid, @colours = told.values_at('not', 'neighbours', 'context', 'avoid', 'colours').map do
+        list(_1)
+      end
       @shape = (told['shape'] || 'wide').to_s
       @kind = (told['kind'] || 'photo').to_s
       @credit = told['credit'] == true
@@ -54,9 +58,18 @@ module PhotoFinder
       sizes!(told)
     end
 
+    # What it was made of, to be written and read again.
+    def to_h = @told.merge('ident' => ident)
+
+    # The same, without these photos too.
+    def without(pages) = Task.new(to_h.merge('avoid' => (avoid + pages.compact).uniq))
+
     def unwanted = @not
     def credit? = @credit
     def phrases = [see, *neighbours]
+
+    # The colours of the thing, by its words.
+    def named_colours = @named_colours ||= Words.asked(see).colours
 
     def shaped?(width, height)
       case shape

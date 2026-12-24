@@ -78,7 +78,7 @@ RSpec.describe PhotoFinder::Banks do
 
     one = photo(:openverse, credit: true)
     expect(told(one)).to eq(bank: 'openverse', width: 3000, height: 2000, author: 'Eve', licence: 'cc-by 4.0', page: 'https://img.test/eve')
-    expect(one).to have_attributes(credit: 'Eve, CC BY 4.0, https://img.test/eve', about: 'Flowers rose')
+    expect(one).to have_attributes(credit: 'Eve, CC BY 4.0, https://img.test/eve', about: 'Flowers, rose')
     photo(:openverse, 'roses')
     expect(token).to have_been_requested.once
     expect(WebMock).to have_requested(:get, /openverse/).with(query: hash_including('license' => 'cc0,pdm'), headers: { 'Authorization' => 'Bearer abc' })

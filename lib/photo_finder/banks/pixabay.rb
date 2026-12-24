@@ -21,9 +21,14 @@ module PhotoFinder
           part = [SIDE / sides.max.to_f, 1].min
           photo(url: one['largeImageURL'], thumb: one['webformatURL']&.sub(/_640(?=\.\w+\z)/, '_340'),
                 width: (sides[0] * part).round, height: (sides[1] * part).round, author: one['user'],
-                licence: 'pixabay', page: one['pageURL'], about: one['tags'])
+                licence: 'pixabay', page: one['pageURL'], about: text(one['tags'], slug(one['pageURL'])))
         end
       end
+
+      private
+
+      # The words its author gave stand in the address of the page.
+      def slug(url) = url.to_s[%r{/([^/]+?)(-\d+)?/?\z}, 1].to_s.tr('-', ' ')
     end
 
     register Pixabay

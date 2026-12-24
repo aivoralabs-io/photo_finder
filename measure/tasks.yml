@@ -1,0 +1,275 @@
+# Tasks to measure the judging by: see measure/measure.rb.
+attic-single-room:
+  see: attic bedroom with a single bed
+  neighbours: [small attic room]
+  not: [people, bunk, child, office]
+  shape: wide
+attic-window:
+  see: attic roof window
+  neighbours: [skylight window]
+  not: [people, office, church]
+  shape: wide
+breakfast-room:
+  see: rustic dining room with wooden tables
+  neighbours: [wooden restaurant tables]
+  not: [people, bar, luxury]
+  shape: wide
+dumplings:
+  see: potato dumplings on a plate
+  neighbours: [varenyky, pierogi]
+  not: [soup, chinese, shrimp, sushi]
+  shape: wide
+family-room-kitchen:
+  see: rustic kitchen with a table
+  neighbours: [country kitchen]
+  not: [people, restaurant, modern]
+  shape: wide
+family-room-stove:
+  see: old tiled stove in a room
+  neighbours: [tiled stove, masonry stove]
+  not: [gas, camping, electric]
+  shape: wide
+fried-eggs:
+  see: fried eggs in a pan
+  neighbours: [fried eggs]
+  not: [raw, easter, burger]
+  shape: wide
+log-bath-house:
+  see: wooden sauna interior
+  neighbours: [log sauna, wooden sauna]
+  not: [people, naked, massage, pool]
+  shape: wide
+long-table-party:
+  see: long wooden table set for a dinner
+  neighbours: [long dinner table]
+  not: [church, beach, people]
+  shape: wide
+mill-by-river:
+  see: old watermill on a river
+  neighbours: [water mill]
+  not: [windmill, ruins, snow]
+  shape: wide
+mill-wheel:
+  see: wooden mill wheel
+  neighbours: [water wheel]
+  not: [windmill, ferris, car]
+  shape: wide
+millstone:
+  see: old millstone
+  neighbours: [stone millstone, grinding stone]
+  not: [windmill, ruins]
+  shape: wide
+oak-whisks:
+  see: sauna whisk
+  neighbours: [birch whisk in a sauna, sauna bucket]
+  not: [people, kitchen, egg]
+  shape: wide
+poppy-pancakes:
+  see: pancakes on a plate
+  neighbours: [thin pancakes, crepes]
+  not: [burger, bacon, sushi]
+  shape: wide
+river-double-room:
+  see: rustic hotel room with a double bed
+  neighbours: [rustic bedroom]
+  not: [people, luxury, beach, bunk]
+  shape: wide
+river-sunset:
+  see: small river at sunset
+  neighbours: [river at sunset]
+  not: [sea, city, ship, mountain]
+  shape: wide
+rowing-boat:
+  see: wooden rowing boat on a river
+  neighbours: [wooden rowboat]
+  not: [sea, motor, race, sailing]
+  shape: wide
+terrace-tables:
+  see: wooden terrace tables
+  neighbours: [terrace tables by a river]
+  not: [beach, sea, people, palm]
+  shape: wide
+child-haircut:
+  see: child haircut from behind
+  neighbours: [boy haircut in a barber chair, barber chair]
+  not: [face, horse, toy, beard, shaving]
+  shape: wide
+chelsea-boots-black:
+  see: black leather chelsea boots
+  neighbours: [black ankle boots]
+  not: [laces, men, heels]
+  shape: wide
+derby-shoes-black:
+  see: black leather derby shoes
+  neighbours: [black oxford shoes, black dress shoes]
+  not: [women, heels, brown]
+  shape: wide
+felt-slippers-grey:
+  see: grey felt slippers
+  neighbours: [wool slippers, home slippers]
+  not: [flip, beach, animal]
+  shape: wide
+foot-tracing:
+  see: bare feet on paper
+  neighbours: [measuring tape, pencil on paper]
+  not: [child, injury, weight, fitness]
+  shape: wide
+loafers-black:
+  see: black leather loafers
+  neighbours: [black loafers]
+  not: [heels, sneakers, nike, red]
+  shape: wide
+men-shelf:
+  see: mens leather shoes on a shelf
+  neighbours: [mens dress shoes]
+  not: [women, child, heels]
+  shape: wide
+mens-boots-black:
+  see: black leather work boots
+  neighbours: [black leather boots]
+  not: [women, heels, military]
+  shape: wide
+mens-boots-brown:
+  see: brown leather lace boots
+  neighbours: [brown leather boots]
+  not: [women, cowboy, military, heels]
+  shape: wide
+pumps-burgundy:
+  see: burgundy suede pumps
+  neighbours: [burgundy heels, red suede heels]
+  not: [stiletto, sandals, boots]
+  shape: wide
+rain-boots-yellow:
+  see: yellow rubber boots
+  neighbours: [yellow rain boots]
+  not: [child, kids, toddler]
+  shape: wide
+sheepskin-insoles:
+  see: sheepskin insoles
+  neighbours: [wool insoles, shoe insoles]
+  not: [foot, medical]
+  shape: wide
+shoe-cream:
+  see: shoe cream tin
+  neighbours: [shoe polish, shoe polish brush]
+  not: [cosmetic, face]
+  shape: wide
+shoe-stretcher:
+  see: wooden shoe tree
+  neighbours: [wooden shoe stretcher, wooden shoe last]
+  not: [decoration, tree branch]
+  shape: wide
+shoemaker-measuring:
+  see: shoemaker lasts
+  neighbours: [shoemaker tools, shoemaker workshop]
+  not: [horse, horseshoe]
+  shape: wide
+shop-inside:
+  see: shoe shop interior
+  neighbours: [shoe store shelves]
+  not: [nike, adidas, people, outlet]
+  shape: wide
+sneakers-black:
+  see: plain black sneakers
+  neighbours: [black running shoes]
+  not: [nike, adidas, logo, converse]
+  shape: wide
+sneakers-white:
+  see: plain white sneakers
+  neighbours: [white shoes]
+  not: [nike, adidas, logo, converse, leather]
+  shape: wide
+tall-boots-black:
+  see: tall black leather boots
+  neighbours: [black knee boots]
+  not: [rubber, cowboy, military, riding]
+  shape: wide
+velcro-shoes-navy:
+  see: navy velcro shoes
+  neighbours: [velcro strap shoes, comfortable leather shoes]
+  not: [child, kids, sneakers, laces]
+  shape: wide
+winter-boots-brown:
+  see: brown lined winter boots
+  neighbours: [brown suede ankle boots, brown winter boots]
+  not: [men, ski, child, snowboard]
+  shape: wide
+women-shelf:
+  see: womens shoes on a shelf
+  neighbours: [ladies shoes in a shop]
+  not: [child, stiletto, men]
+  shape: wide
+work-sneakers-grey:
+  see: grey sneakers
+  neighbours: [gray sneakers, grey trainers]
+  not: [nike, adidas, logo, women]
+  shape: wide
+actor-danylo:
+  see: young man portrait
+  not: [child, suit, soldier, gun]
+  shape: tall
+actor-orest:
+  see: bearded man portrait
+  neighbours: [older man portrait]
+  not: [child, doctor, suit, soldier]
+  shape: tall
+actress-nina:
+  see: elderly woman portrait
+  neighbours: [senior woman portrait]
+  not: [child, hospital, sick]
+  shape: tall
+chamber-hall:
+  see: small theatre seats
+  neighbours: [theatre chairs, theater seats]
+  not: [stadium, cinema, opera, people]
+  shape: wide
+director-tamara:
+  see: middle aged woman portrait
+  neighbours: [mature woman portrait]
+  not: [child, doctor, bikini]
+  shape: tall
+empty-stage:
+  see: empty theatre stage
+  neighbours: [theater stage]
+  not: [concert, crowd, opera]
+  shape: wide
+letter-on-stage:
+  see: single wooden letter
+  neighbours: [wooden letters]
+  not: [love, wedding, scrabble, christmas]
+  shape: wide
+microphone-stage:
+  see: empty stage with a spotlight
+  neighbours: [stage spotlight, stage microphone]
+  not: [concert, crowd, rock]
+  shape: wide
+newsroom-typewriter:
+  see: old typewriter on a desk
+  neighbours: [vintage typewriter]
+  not: [laptop, computer]
+  shape: wide
+old-letters:
+  see: old envelopes with letters
+  neighbours: [old handwritten letters, vintage envelopes]
+  not: [email, computer, love]
+  shape: wide
+printing-press:
+  see: old printing press
+  neighbours: [vintage letterpress machine]
+  not: ['3d', computer, office]
+  shape: wide
+stage-lights:
+  see: stage lights in a theatre
+  neighbours: [theatre spotlights, stage lights]
+  not: [concert, crowd, disco]
+  shape: wide
+stairwell-lift:
+  see: old lift door in a hallway
+  neighbours: [old elevator, apartment stairwell]
+  not: [modern, mall, ski, people]
+  shape: wide
+type-cases:
+  see: letterpress type case
+  neighbours: [wooden type letters, metal type letters]
+  not: [keyboard, computer, scrabble]
+  shape: wide

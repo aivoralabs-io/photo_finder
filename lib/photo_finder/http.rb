@@ -85,7 +85,8 @@ module PhotoFinder
     # WIKIMEDIA_CONTACT: how its people reach whoever runs the program, as their rules ask; told to nobody else.
     def user_agent(host)
       contact = PhotoFinder.config.key('WIKIMEDIA_CONTACT') if host.to_s.end_with?('.wikimedia.org')
-      ["photo_finder/#{VERSION} (+https://github.com/aivoralabs-io/photo_finder", contact].compact.join('; ').concat(')')
+      own = PhotoFinder.config.user_agent || "photo_finder/#{VERSION} (+https://github.com/aivoralabs-io/photo_finder)"
+      contact ? "#{own} (#{contact})" : own
     end
 
     def joined(url, target)

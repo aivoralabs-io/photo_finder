@@ -1,0 +1,122 @@
+# Other trades, written before their answers were seen: a change of the judging must do for these too.
+bread:
+  see: loaf of rye bread on a wooden board
+  neighbours: [rye bread, sourdough loaf]
+  not: [toast, people]
+borscht:
+  see: bowl of beet soup
+  neighbours: [borscht]
+  not: [salad]
+latte:
+  see: latte art in a white cup
+  neighbours: [cappuccino cup]
+  not: [people, beans]
+honey:
+  see: honey jar with a wooden dipper
+  neighbours: [honey jar]
+  not: [bear, people]
+strawberry-cake:
+  see: strawberry cake on a stand
+  neighbours: [strawberry cake]
+  not: [candle, wedding]
+red-tulips:
+  see: bouquet of red tulips
+  neighbours: [red tulips]
+  not: [yellow, people]
+white-roses:
+  see: white roses in a glass vase
+  neighbours: [white roses]
+  not: [wedding, red]
+florist:
+  see: florist arranging flowers
+  neighbours: [flower shop]
+  not: [wedding, funeral]
+car-repair:
+  see: car mechanic under a car
+  neighbours: [car repair workshop]
+  not: [toy, race]
+car-wash:
+  see: car wash foam
+  neighbours: [car wash]
+  not: [dog, truck]
+winter-tyres:
+  see: stack of car tyres
+  neighbours: [car tires]
+  not: [motorcycle, junk]
+black-car:
+  see: black sedan car on a road
+  neighbours: [black car]
+  not: [vintage, race, police]
+contract:
+  see: hand signing a contract
+  neighbours: [contract signature]
+  not: [wedding, tablet]
+law-books:
+  see: old law books on a shelf
+  neighbours: [law books]
+  not: [bible, children]
+meeting-room:
+  see: empty meeting room with a long table
+  neighbours: [conference room]
+  not: [people, crowd]
+plumber:
+  see: plumber fixing a sink
+  neighbours: [plumbing tools]
+  not: [toilet]
+paint-roller:
+  see: paint roller on a white wall
+  neighbours: [paint roller]
+  not: [nail, face, graffiti]
+drill:
+  see: cordless drill on a workbench
+  neighbours: [cordless drill]
+  not: [dentist, oil]
+washing-machine:
+  see: washing machine repair
+  neighbours: [washing machine]
+  not: [outdoor, vintage]
+classroom:
+  see: empty school classroom with desks
+  neighbours: [school classroom]
+  not: [abandoned, university]
+maths:
+  see: maths formulas on a blackboard
+  neighbours: [blackboard with chalk]
+  not: [menu, coffee]
+school-bag:
+  see: blue school backpack
+  neighbours: [school backpack]
+  not: [mountain, hiking]
+piano-lesson:
+  see: hands playing the piano
+  neighbours: [piano keys]
+  not: [toy, guitar]
+nail-polish:
+  see: red nail polish bottle
+  neighbours: [red nail polish]
+  not: [hammer]
+  shape: any
+hair-dryer:
+  see: hairdresser drying hair
+  neighbours: [hair dryer]
+  not: [dog, child]
+face-cream:
+  see: jar of face cream
+  neighbours: [cosmetic cream jar]
+  not: [ice, cake]
+grey-cat:
+  see: grey cat on a sofa
+  neighbours: [grey cat]
+  not: [kitten, statue]
+dog-groomer:
+  see: dog grooming
+  neighbours: [dog bath]
+  not: [cat, hot]
+parrot:
+  see: green parrot in a cage
+  neighbours: [green parrot]
+  not: [toy, painting]
+wedding-dress:
+  see: white wedding dress on a hanger
+  neighbours: [wedding dress]
+  not: [church, cake]

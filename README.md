@@ -16,4 +16,7 @@ result.extension  # "jpg"
 result.about      # bank, page, author, licence, credit, width, height, score, spares…
 ```
 
+Not the one you want? `PhotoFinder.another('photos/cup.jpg')`, or `photo_finder another photos/cup.jpg`, puts the next one in
+its place.
+
 To keep the terms of each bank is the duty of whoever uses the gem.

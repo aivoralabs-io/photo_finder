@@ -24,7 +24,7 @@ RSpec.describe PhotoFinder::Finder do
 
     expect([result.body, result.extension, result.placeholder?]).to eq([jpeg(1280, 853), 'jpg', false])
     expect(result.about).to include('bank' => 'pixabay', 'page' => 'https://pixabay.com/photos/cup/', 'author' => 'cup', 'licence' => 'pixabay', 'width' => 1280, 'height' => 853,
-                                    'bytes' => result.body.bytesize, 'score' => 1.0, 'words' => 'cup of coffee')
+                                    'bytes' => result.body.bytesize, 'score' => 0.95, 'task' => { 'see' => 'cup of coffee', 'ident' => 'cup-of-coffee' }, 'words' => 'cup of coffee')
     expect(result.spares.map { _1['page'] }).to eq(['https://pixabay.com/photos/table/'])
     expect(result.about).not_to have_key('credit')
     expect(result.about.to_s).not_to include('secret')
@@ -159,7 +159,7 @@ RSpec.describe PhotoFinder::Finder do
     answers(pixabay, hits(table: 'table, wood, tea, plate, spoon, milk, coffee, cup', jug: 'jug', cup: 'coffee, cup'))
     photos = PhotoFinder.candidates(see: 'cup of coffee')
 
-    expect(photos.map { [_1.page, _1.score] }).to eq([['https://pixabay.com/photos/cup/', 1.0], ['https://pixabay.com/photos/table/', 0.9]])
+    expect(photos.map { [_1.page, _1.score] }).to eq([['https://pixabay.com/photos/cup/', 0.95], ['https://pixabay.com/photos/table/', 0.94]])
     expect(photos.first.thumb).to eq('https://pixabay.com/get/cup_340.jpg')
     expect(PhotoFinder.candidates({ see: 'cup of coffee' }, count: 1).size).to eq(1)
     expect(WebMock).not_to have_requested(:get, %r{pixabay\.com/get})
@@ -186,6 +186,26 @@ RSpec.describe PhotoFinder::Finder do
 
     expect(second.about['page']).to eq('https://pixabay.com/photos/two/')
     expect(WebMock).to have_requested(:get, pixabay).once
+  end
+
+  it 'prefers a sure photo of a neighbour to a doubtful one of the thing' do
+    answers(pixabay, hits(boots: 'boots, rubber, yellow, baby', shoes: 'shoe, rubber, yellow'))
+    %w[boots shoes].each { file(_1) }
+
+    expect(find('yellow rubber boots', neighbours: ['yellow rubber shoes']).about['page']).to eq('https://pixabay.com/photos/shoes/')
+    expect(find('yellow rubber boots').about['page']).to eq('https://pixabay.com/photos/boots/')
+  end
+
+  it 'gives another photo instead of one, and leaves the last when there is no other' do
+    answers(pixabay, hits(one: 'coffee, cup', two: 'coffee, cup'))
+    %w[one two].each { file(_1) }
+    path = PhotoFinder.find({ see: 'cup of coffee', ident: 'hall/cup' }).write(folder)
+    pages = [path, path.sub('.jpg', '.yml')].map { |one| PhotoFinder.another(one).about['page'] }
+
+    expect(pages).to eq(['https://pixabay.com/photos/two/', nil])
+    expect(YAML.safe_load_file(File.join(folder, 'hall/cup.yml'))).to include('file' => 'cup.jpg', 'page' => 'https://pixabay.com/photos/two/')
+    expect(PhotoFinder.another(find).about['page']).to eq('https://pixabay.com/photos/two/')
+    expect { PhotoFinder.another(File.join(folder, 'none.jpg')) }.to raise_error(PhotoFinder::Error, /ENOENT/)
   end
 
   it 'looks first at what the application has already' do

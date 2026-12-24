@@ -1,14 +1,17 @@
 # frozen_string_literal: true
 
 module PhotoFinder
-  # What the words of a task ask for (in English, as the banks are asked): which banks know it, and whether a photo is of that
-  # very thing.
+  # What the words of a task ask for (in English, as the banks are asked): which banks know it, and how sure it is that a
+  # photo shows that very thing, by what the bank says of it.
+  #
+  # 'black leather derby shoes on a shelf': the thing — shoe; it must be named, and so must all that makes it what it is
+  # (derby) and its colour (black); leather is well to have, and so is the shelf, where it stands.
   module Words
     # the words that call a bank of the subject
     SUBJECTS = {
       art: %w[painting sculpture engraving etching lithograph watercolour watercolor fresco artwork masterpiece baroque
               renaissance impressionism museum tapestry woodcut],
-      history: %w[history historical historic ancient medieval antique archival archive vintage century archaeology],
+      history: %w[history historical historic ancient medieval antique archival archive century archaeology],
       nature: %w[species wildlife botanical bird butterfly beetle insect mushroom fungus herb wildflower mammal reptile amphibian
                  moss lichen],
       space: %w[planet galaxy nebula astronaut spacecraft satellite moon mars orbit telescope asteroid],
@@ -17,11 +20,53 @@ module PhotoFinder
     # asked of their own banks before the common ones
     FIRST = %i[art history space silhouette].freeze
     # what follows them says where the thing is, not what it is
-    PLACES = %w[on in at with near by for under over against from inside beside].freeze
+    PLACES = %w[on in at with near by for under over against from inside beside behind].freeze
     SMALL = %w[a an the of and or].freeze
-    # the least score of a photo that is taken
-    LEAST = 0.7
+    COLOURS = %w[black white gray red blue green yellow orange pink purple violet brown beige golden silver burgundy navy
+                 turquoise maroon crimson].freeze
+    # a colour that may stand for the one asked
+    ALIKE = { 'burgundy' => %w[maroon], 'maroon' => %w[burgundy], 'navy' => %w[blue], 'violet' => %w[purple],
+              'purple' => %w[violet], 'crimson' => %w[red] }.freeze
+    # what is said of a thing without making it another one: size, age, matter, look
+    LOOSE = %w[small little big large tall short long wide narrow thin thick round old new young vintage retro antique ancient
+               modern rustic classic traditional plain simple single beautiful nice cozy comfortable elegant fresh empty full
+               open closed clean dirty bright dark light warm hot cold soft real homemade handmade handwritten wooden wood
+               leather suede wool woolen felt rubber metal stone plastic paper cotton glass lined double set].freeze
 
+    # the least score of a photo that is taken; under GOOD it is taken only when no other words of the task give a better one
+    LEAST = 0.7
+    GOOD = 0.93
+    # never on a site unless asked for
+    NEVER = %w[blood bloody horror crime gore corpse nude naked nudity erotic lingerie bdsm fetish weapon gun rifle pistol
+               war dead death suicide drug cannabis marijuana swastika].freeze
+    # seldom what is meant unless asked for
+    SELDOM = %w[baby child toddler infant toy doll wedding bride groom halloween christmas easter cosplay landmark london paris
+                eiffel colosseum illustration cartoon clipart render rendering cgi mockup wallpaper collage meme chroma
+                monochrome sepia victorian unidentified documentary flag souvenir art homeless poverty beggar slum tribal ruin
+                amphitheater abandoned derelict decay].freeze
+    # a picture that is not a photo, or a very old one: only for a task of art or history
+    DRAWN = %w[painting drawing sketch engraving etching lithograph woodcut daguerreotype ambrotype tintype artwork statue
+               sculpture figurine poster stamp].freeze
+    PERSONS = %w[person man woman girl boy model couple portrait].freeze
+    # a kitchen is a room, and not what is cooked there
+    ROOMS = %w[kitchen bedroom bathroom].freeze
+    HOME = %w[interior room house home furniture cabinet apartment decor design].freeze
+
+    # one word for those that mean the same
+    SAME_AS = {
+      'theatre' => 'theater', 'amphitheatre' => 'amphitheater', 'grey' => 'gray', 'tyre' => 'tire', 'lift' => 'elevator',
+      'couch' => 'sofa', 'math' => 'mathematics',
+      'maths' => 'mathematics', 'jewellery' => 'jewelry', 'elderly' => 'senior', 'aged' => 'age', 'mens' => 'man',
+      'menswear' => 'man', 'womens' => 'woman', 'womenswear' => 'woman', 'lady' => 'woman', 'female' => 'woman', 'male' => 'man',
+      'automobile' => 'car', 'bike' => 'bicycle', 'gold' => 'golden', 'store' => 'shop', 'indoor' => 'interior',
+      'indoors' => 'interior', 'pullover' => 'sweater', 'aeroplane' => 'airplane', 'kid' => 'child',
+      'grayscale' => 'monochrome'
+    }.freeze
+    # a word that stands for many; a thing said by one of them is named
+    MANY = {
+      'person' => %w[person man woman girl boy child crowd human couple family],
+      'child' => %w[child kid baby toddler infant boy girl]
+    }.freeze
     IRREGULAR = {
       'men' => 'man', 'women' => 'woman', 'people' => 'person', 'children' => 'child', 'feet' => 'foot', 'teeth' => 'tooth',
       'geese' => 'goose', 'mice' => 'mouse', 'knives' => 'knife', 'wives' => 'wife', 'leaves' => 'leaf', 'loaves' => 'loaf',
@@ -31,51 +76,123 @@ module PhotoFinder
     }.freeze
     SAME = %w[lens glasses scissors jeans news series species canvas gas christmas].freeze
 
+    # must: every one is to be named, the thing first; colours: of them the first one named; loose, place: the more the
+    # better
+    Asked = Struct.new(:must, :colours, :loose, :place, keyword_init: true) do
+      def all = must + colours + loose + place
+    end
+
     module_function
 
     def subjects(words)
       there = stems(words)
-      [:common, *SUBJECTS.select { |_, calls| calls.any? { there.include?(singular(_1)) } }.keys]
+      [:common, *SUBJECTS.select { |_, calls| calls.any? { there.include?(one(_1)) } }.keys]
     end
 
-    # Whether what the bank says of the photo (its title and tags) names the thing: the thing itself and half of what is said
-    # of it. A jug is not a cup, whatever else the two have in common.
-    def shows?(about, words)
-      said = stems(about)
-      thing, *rest = thing(words)
-      return true if thing.nil?
+    def shows?(about, words, **) = score(about, words, **) >= LEAST
 
-      said.include?(thing) && rest.count { said.include?(_1) } >= (rest.size / 2.0).ceil
+    # How sure it is, 0 to 1, that the photo is of the very thing. 0 — something that must be named is not, the first colour
+    # named is another one, or there is what no site shows. context: words of which one at least must be there; colours: of
+    # the thing meant, when these words are a neighbour of it and name none: another colour is refused, silence is not.
+    def score(about, words, context: [], colours: [])
+      asked = asked(words)
+      said = places(about)
+      meant = asked.all + context.flat_map { list(_1) }
+      return 0 unless named?(said, asked, colours) && fit?(about, asked, context) && (NEVER - meant).none? { said.key?(_1) }
+
+      sure = 0.45 + (0.25 * share(asked.loose, said)) + (0.2 * weight(asked.must + asked.colours, said)) +
+             (0.1 * share(asked.place, said))
+      (sure - doubt(said, meant) - vague(said, asked)).clamp(0, 1).round(2)
     end
 
-    # How sure it is, 0 to 1, that the photo is of the very thing: 0 without the thing itself or without half of what is said of
-    # it; a thing named among the first words is likelier the subject than the background.
-    def score(about, words)
-      thing, *rest = thing(words)
-      return 0 if thing.nil? || !shows?(about, words)
+    # All that must be named is, in the right colour.
+    def named?(said, asked, colours)
+      return false if asked.must.empty? || !asked.must.all? { |word| MANY.fetch(word, [word]).any? { said.key?(_1) } }
 
-      said = list(about)
-      share = rest.empty? ? 1.0 : rest.count { said.include?(_1) } / rest.size.to_f
-      (0.5 + (0.4 * share) + (said.first(6).include?(thing) ? 0.1 : 0)).round(2)
+      # what names no colour at all is not refused for the colour of the thing meant
+      colours = [] unless said.keys.intersect?(COLOURS)
+      coloured?(said, asked.colours.any? ? asked.colours : colours)
     end
 
-    # [the thing, what is said of it]: 'white cup of coffee on a wooden table' — cup; white, coffee
-    def thing(words)
-      core = split(words)
-      core = core.take(core.index { PLACES.include?(_1) } || core.size) if core.first && !PLACES.include?(core.first)
-      head = (core.take(core.index('of') || core.size) - SMALL).last or return []
-      [singular(head), *(core - SMALL - [head]).map { singular(_1) }.uniq]
+    # It is of the trade asked, and a room is a room.
+    def fit?(about, asked, context)
+      (context.empty? || names?(about, context)) && (!ROOMS.include?(asked.must.first) || names?(about, HOME))
     end
+
+    # What is there and was not asked for.
+    def doubt(said, meant)
+      drawn = !subjects(meant.join(' ')).intersect?(%i[art history silhouette]) && (DRAWN - meant).any? { said.key?(_1) }
+      meant += MANY['child'] if meant.include?('child')
+      seldom = (SELDOM - meant).count { said.key?(_1) }
+      person = !meant.intersect?(PERSONS) && PERSONS.any? { said.fetch(_1, 9) < 5 }
+      (drawn ? 0.4 : 0) + (0.2 * [seldom, 2].min) + (person ? 0.1 : 0)
+    end
+
+    # Little is said of it, or the thing is named among the last.
+    def vague(said, asked) = (said.size < 8 ? 0.05 : 0) + (said.fetch(asked.must.first, 0) > 9 ? 0.15 : 0)
 
     # Whether every word of any of the phrases is there.
     def names?(about, phrases)
       said = stems(about)
-      Array(phrases).any? { |phrase| (words = list(phrase)).any? && words.all? { said.include?(_1) } }
+      Array(phrases).any? do |phrase|
+        words = list(phrase)
+        words.any? && words.all? { |word| MANY.fetch(word, [word]).any? { said.include?(_1) } }
+      end
     end
 
-    def split(text) = text.to_s.downcase.scan(/[[:alnum:]]+/)
-    def list(text) = split(text).map { singular(_1) }
+    # What must be named and what may.
+    def asked(words)
+      core, place = parted(split(words))
+      core = core.map { one(_1) }
+      colours, rest = core.partition { COLOURS.include?(_1) }
+      return Asked.new(must: colours.last(1), colours: [], loose: [], place: place) if rest.empty?
+
+      rest = rest[0..-2] while rest.size > 1 && rest.last == 'set' # 'a table set for dinner'
+      loose, must = rest[0..-2].partition { LOOSE.include?(_1) }
+      Asked.new(must: [rest.last, *must].uniq, colours: colours.uniq, loose: loose.uniq, place: place)
+    end
+
+    # [the words of the thing, the words of its place]. 'loaf of bread' — loaf, bread; 'plumber fixing a sink' — plumber, sink.
+    def parted(words)
+      at = words.index { PLACES.include?(_1) }
+      core = at&.positive? ? words.take(at) : words
+      place = words.drop(core.size) - PLACES - SMALL
+      verb = core.each_index.find { |i| core[i].end_with?('ing') && i.positive? && i < core.size - 1 && doer?(core[i - 1]) }
+      core = core.reject.with_index { |_, i| i == verb } if verb
+      [core - SMALL, place.map { one(_1) }]
+    end
+
+    # A word before one in -ing: 'plumber fixing', but 'old printing (press)'.
+    def doer?(word) = !(SMALL + LOOSE + COLOURS).include?(one(word))
+
+    # { word => the number of the tag it first stands in }
+    def places(about)
+      parts = about.to_s.include?(',') ? about.to_s.split(',') : about.to_s.split
+      parts.each_with_index.with_object({}) { |(part, i), found| list(part).each { found[_1] ||= i } }
+    end
+
+    # The first colour that is said is the one of the thing, mostly.
+    def coloured?(said, colours)
+      colours.all? do |colour|
+        named = said.slice(*COLOURS).min_by(&:last)
+        named && [colour, *ALIKE[colour]].include?(named.first)
+      end
+    end
+
+    def share(words, said) = words.empty? ? 1.0 : words.count { said.key?(_1) } / words.size.to_f
+
+    # 1 — all are said at the beginning.
+    def weight(words, said) = words.sum { [1 - (said.fetch(_1, 20) / 20.0), 0].max } / words.size
+
+    def split(text)
+      text.to_s.downcase.gsub(/(?<=\p{L})['’]s\b/, '').gsub(/black[- ]and[- ]white/, 'monochrome').scan(/[[:alnum:]]+/)
+    end
+
+    def list(text) = split(text).map { one(_1) }
     def stems(text) = list(text).to_set
+
+    # One of many, and one word for those that mean the same.
+    def one(word) = SAME_AS[word] || singular(word).then { SAME_AS.fetch(_1, _1) }
 
     def singular(word)
       return IRREGULAR[word] if IRREGULAR.key?(word)
