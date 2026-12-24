@@ -23,7 +23,9 @@ PhotoFinder.configure do |config|
   config.keys = PhotoFinder::Banks.names.to_h { [_1, 'recorded'] }
 end
 PhotoFinder.banks.each do |bank|
-  bank.define_singleton_method(:photos) do |words, task|
+  # the limits are kept as with a real bank, so the load is spread in the same way
+  bank.define_singleton_method(:found) do |words, task|
+    take_turn!
     rows = answers.fetch(key, {}).fetch("#{words}|#{task.shape}", [])
     rows.map do |row|
       # recorded before the words of the address were taken too
@@ -40,7 +42,12 @@ before = File.exist?(File.join(out, "#{name}.json")) ? JSON.parse(File.read(File
 taken = PhotoFinder::Taken.new
 rows = YAML.load_file(tasks_path).map do |ident, told|
   task = PhotoFinder::Task.new(told.merge('ident' => ident))
-  photos = PhotoFinder::Finder.new(task, taken: taken).candidates(6)
+  begin
+    photos = PhotoFinder::Finder.new(task, taken: taken).candidates(6)
+  rescue PhotoFinder::Busy => e
+    sleep(e.wait || raise)
+    retry
+  end
   taken.take!(photos.first.name) if photos.any?
   verdict = photos.empty? ? 'gradient' : verdicts.dig(ident, photos.first.page) || 'unseen'
   [ident, task, photos, verdict]
@@ -51,6 +58,8 @@ rows.each do |ident, _, photos, verdict|
   changed = before.key?(ident) && before[ident] != first&.page ? '*' : ' '
   puts("#{changed} #{verdict.ljust(8)} #{ident.ljust(22)} #{first ? "#{first.score} #{first.bank} #{first.page}" : '-'}")
 end
+requests = PhotoFinder::Banks.requests
+puts("requests: #{requests.values.sum}, #{(requests.values.sum / rows.size.to_f).round(2)} a photo (#{requests.inspect})")
 puts(rows.map(&:last).tally.sort.map { |verdict, count| "#{verdict}: #{count}" }.join(', '))
 File.write(File.join(out, "#{name}.json"), JSON.pretty_generate(rows.to_h { |ident, _, photos, _| [ident, photos.first&.page] }))
 File.write(File.join(out, "#{name}-photos.json"), JSON.generate(rows.to_h do |ident, _, photos, said|

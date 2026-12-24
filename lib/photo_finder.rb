@@ -16,8 +16,16 @@ module PhotoFinder
   # The task says what cannot be done: an unknown word, nothing to look for.
   class TaskError < Error; end
 
-  # A bank or a host does not answer now: the same request may do later.
-  class Busy < Error; end
+  # A bank or a host does not answer now: the same request may do later. wait: the seconds till there is room, when a limit
+  # is all that is in the way; nil — nobody knows.
+  class Busy < Error
+    attr_reader :wait
+
+    def initialize(message = nil, wait: nil)
+      @wait = wait
+      super(message)
+    end
+  end
 
   @lock = Mutex.new
 
@@ -31,13 +39,21 @@ module PhotoFinder
     end
 
     # Back to the settings of the start.
-    def reset! = @lock.synchronize { @config = nil }
+    def reset!
+      Banks.forget!
+      @lock.synchronize { @config = nil }
+    end
 
     # task: a Hash, a path of a YAML file, or the words given by name. taken: what the other tasks of the same run have.
     # spares: candidates of a search before, tried first.
-    def find(task = nil, out: nil, taken: Taken.new, spares: [], **words)
-      task = Task.read(task || words)
-      result = Finder.new(task, taken: taken).call(spares: spares)
+    # patience: seconds to wait for the limits of the banks before a gradient; the block is told of each wait.
+    def find(task = nil, out: nil, taken: Taken.new, spares: [], patience: 0, **words)
+      finder = Finder.new(Task.read(task || words), taken: taken)
+      ends = now + patience
+      until (result = finder.call(spares: spares, patience: ends - now))
+        yield finder.wait if block_given?
+        sleep(finder.wait)
+      end
       result.write(out) if out
       result
     end

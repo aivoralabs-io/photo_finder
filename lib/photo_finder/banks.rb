@@ -7,11 +7,13 @@ module PhotoFinder
   module Banks
     ORDER = %i[pixabay openverse wikimedia cleveland met rijksmuseum smk smithsonian europeana wellcome nasa gbif phylopic].freeze
 
-    # Photos enough for one search.
-    COUNT = 9
     Answer = Struct.new(:value, :error)
+    COUNTING = Mutex.new
 
     @known = {}
+    @requests = Hash.new(0)
+    @answered = Hash.new(0)
+    @missed = Hash.new(0)
 
     module_function
 
@@ -30,30 +32,46 @@ module PhotoFinder
     # The names of all the keys, and of the way to reach whoever runs the program.
     def names = [*@known.values.flat_map(&:env), 'WIKIMEDIA_CONTACT'].uniq
 
-    # Those asked, in rounds: the next one only when those before it have too few. Art, history and space are asked of their own
-    # banks first; of nature the common ones know more.
-    def rounds(words, kind: 'photo')
+    # Those good for the words, in groups: the next group only when the one before has nothing good. Art, history and space are
+    # asked of their own banks first; of nature the common ones know more.
+    def groups(words, kind: 'photo')
       subjects = Words.subjects(words) | [kind.to_sym]
       on = all.select { _1.on? && _1.good_for.intersect?(subjects) }
       special, common = on.partition { !_1.good_for.include?(:common) }
       first, last = special.partition { (_1.good_for & subjects).intersect?(Words::FIRST) }
       spare, common = common.partition(&:spare)
-      [first + common + last, spare].reject(&:empty?)
+      [first, common, last, spare].reject(&:empty?)
     end
 
-    # The photos the block lets in, the banks in their order, and what went wrong: [photos, errors].
-    def photos(words, task)
-      found = []
-      errors = []
-      rounds(words, kind: task.kind).each do |banks|
-        together(banks) { |bank| bank.photos(words, task) }.each do |answer|
-          answer.error ? errors << answer.error : found.concat(answer.value.select { yield _1 })
-        end
-        break if found.size >= COUNT
+    # The answers one after another, till the block has enough and leaves: what was asked before first, as it costs nothing, then
+    # of each group the bank with the most room and luck, so that the load is spread and a site gets the sum of the limits.
+    # One without room or at rest is passed by at once. The block is given photos and the error, one of them nil.
+    def each_answer(words, task)
+      left = groups(words, kind: task.kind).map do |banks|
+        banks = banks.reject { _1.credit == :always } unless task.credit?
+        banks.reject { |bank| bank.known(words, task)&.then { |photos| yield(photos, nil) || true } }
       end
-      errors.each { PhotoFinder.log(:info, _1.message) }
-      [found, errors]
+      left.each do |banks|
+        until banks.empty?
+          bank = banks.each_with_index.max_by { |one, i| [one.room * luck(one.key), -i] }.first
+          banks -= [bank]
+          answer = together([bank]) { _1.photos(words, task) }.first
+          answer.error ? PhotoFinder.log(:info, answer.error.message) : COUNTING.synchronize { @answered[bank.key] += 1 }
+          yield answer.value, answer.error
+          missed!(bank.key) unless answer.error # else the block would have left
+        end
+      end
     end
+
+    # How often its answers had what was looked for, 0 to 1, as this process saw; a new bank is trusted.
+    def luck(key) = COUNTING.synchronize { 1 - (@missed[key] / (@answered[key] + 2.0)) }
+    def missed!(key) = COUNTING.synchronize { @missed[key] += 1 }
+
+    def forget! = COUNTING.synchronize { [@requests, @answered, @missed].each(&:clear) }
+
+    # Requests made by this process, by bank.
+    def requests = COUNTING.synchronize { @requests.dup }
+    def count!(key) = COUNTING.synchronize { @requests[key] += 1 }
 
     # What each says, in the order given. One still silent at the end of the time rests; what it says later is kept for the next
     # search.

@@ -2,8 +2,8 @@
 
 module PhotoFinder
   # A task in, a picture out, always: the spares of a search before, the library of the application, the banks for each of the
-  # words in their order, and last — a gradient. A bank without a key, resting or down is passed by; a photo is judged by what
-  # the bank says of it, its file is checked, and when it is no good the next candidate is taken.
+  # words in their order, and last — a gradient. A bank without a key or room, resting or down is passed by; a photo is
+  # judged by what the bank says of it, its file is checked, and when it is no good the next candidate is taken.
   class Finder
     SPARES = 5
     # a file is of the size told, or nearly
@@ -16,42 +16,58 @@ module PhotoFinder
       @hosts = Hosts.new
     end
 
-    def call(spares: [])
-      searches(spares) do |photos|
-        result = first_good(photos)
+    # patience: seconds the caller is ready to wait for the limits of the banks; when only they are in the way of a good photo,
+    # and there will be room by then, nil is given back, and wait says in how many seconds to call again.
+    def call(spares: [], patience: 0)
+      searches(spares, patience) do |photos, all|
+        result = first_good(photos, all)
         return result if result
       end
-      gradient
+      gradient unless worth?(patience)
     end
+
+    # Seconds till a bank passed by for its limit has room; nil — there was none such.
+    def wait = @waits.min
 
     # The photos find would try, in the same order, without a file of any: those of the first words that have good ones. When
     # there are none because the banks did not answer — Busy.
     def candidates(count)
-      searches([]) do |found|
-        photos = found.reject { avoided?(_1) || @taken.include?(_1.name) }
+      searches([], 0) do |_, all|
+        photos = all.reject { avoided?(_1) || @taken.include?(_1.name) }
         return photos.first(count) if photos.any?
       end
-      raise Busy, @wrong.uniq.join('; ') if @later
+      raise Busy.new(@wrong.uniq.join('; '), wait: wait) if @later
 
       []
     end
 
     private
 
-    # What to try, list by list: the spares, the library, the photos for each of the words when there is a good one among
-    # them; at the end those that will do, of all the words, the best first.
-    def searches(spares)
+    # What to try, list by list: the spares, the library, for each of the words what is good at the banks, asked one after
+    # another till one has it; at the end those that will do, of all the words, the best first. The second list is all that
+    # there is so far, for the spares.
+    def searches(spares, patience)
       @wrong = []
       @later = false
-      yield spares.map { Photo.of(_1) }
-      yield library
-      weak = []
-      @task.phrases.each do |words|
-        photos = banks(words)
-        photos.any? && photos.first.score >= Words::GOOD ? yield(photos) : weak.concat(photos)
+      @waits = []
+      @failed = Set.new
+      [spares.map { Photo.of(_1) }, library].each { |photos| yield photos, photos }
+      weak = @task.phrases.flat_map do |words|
+        found = []
+        answers(words) do |photos|
+          found = judged(found + photos) { score(_1, words) }
+          good = found.take_while { _1.score >= Words::GOOD }
+          yield good, found if good.any?
+        end
+        found
       end
-      yield weak.uniq(&:name).sort_by.with_index { |photo, i| [-photo.score, i] }
+      return if worth?(patience)
+
+      weak = weak.uniq(&:name).sort_by.with_index { |photo, i| [-photo.score, i] }
+      yield weak, weak
     end
+
+    def worth?(patience) = !wait.nil? && wait <= patience
 
     def library
       rows = Array(PhotoFinder.config.library&.call(@task)).map { Photo.of(_1) }
@@ -62,17 +78,25 @@ module PhotoFinder
       []
     end
 
-    # The candidates of the banks that are on, the surest first, then in the order of the banks.
-    def banks(words)
-      if Banks.rounds(words, kind: @task.kind).empty?
+    # The photos of each bank asked that fit the task.
+    def answers(words)
+      if Banks.groups(words, kind: @task.kind).empty?
         @later = true
         @wrong << 'no bank is on'
-        return []
       end
-      photos, errors = Banks.photos(words, @task) { |photo| fits?(photo) && score(photo, words) >= Words::LEAST }
-      @later ||= errors.any?(Busy)
-      @wrong.concat(errors.map(&:message))
-      judged(photos) { score(_1, words) }
+      Banks.each_answer(words, @task) do |photos, error|
+        if error
+          busy!(error) if error.is_a?(Busy)
+          @wrong << error.message
+        else
+          yield photos.select { fits?(_1) }
+        end
+      end
+    end
+
+    def busy!(error)
+      @later = true
+      @waits << error.wait if error.wait
     end
 
     def judged(photos)
@@ -91,21 +115,22 @@ module PhotoFinder
 
     def avoided?(photo) = [photo.page, photo.url, photo.path].compact.any? { @avoid.include?(_1) }
 
-    # The first whose file is good; those after it are its spares.
-    def first_good(photos)
-      photos.each_with_index do |photo, i|
-        next if avoided?(photo) || !@taken.take!(photo.name)
+    # The first whose file is good; the others of all are its spares.
+    def first_good(photos, all)
+      photos.each do |photo|
+        next if avoided?(photo) || @failed.include?(photo.name) || !@taken.take!(photo.name)
 
         begin
           body = photo.path ? File.binread(photo.path) : @hosts.download(photo.url)
           picture = checked(body)
         rescue Error, SystemCallError => e
           @taken.free!(photo.name)
-          @later ||= e.is_a?(Busy)
+          @failed << photo.name
+          busy!(e) if e.is_a?(Busy)
           @wrong << "#{photo.name}: #{e.is_a?(Error) ? e.message : e.class}"
           next
         end
-        spares = photos.drop(i + 1).reject { @taken.include?(_1.name) || avoided?(_1) }.first(SPARES)
+        spares = all.reject { @taken.include?(_1.name) || @failed.include?(_1.name) || avoided?(_1) }.first(SPARES)
         return result(body, picture, { **told(photo), 'spares' => spares.map(&:row) })
       end
       nil
@@ -134,8 +159,10 @@ module PhotoFinder
       width, height = @task.drawn
       body = Gradient.draw(@task.ident, width: width, height: height, colours: @task.colours)
       reason = @wrong.uniq.first(5).join('; ')
+      reason = "no room at the banks in the time given: #{reason}" if wait
       reason = "nothing shows it: #{@task.phrases.join('; ')}" if reason.empty?
-      result(body, Picture.read(body), { 'placeholder' => true, 'reason' => reason, 'later' => @later || nil })
+      result(body, Picture.read(body),
+             { 'placeholder' => true, 'reason' => reason, 'later' => @later || nil, 'wait' => wait })
     end
 
     def result(body, picture, about)
@@ -167,7 +194,8 @@ module PhotoFinder
       def download(url)
         host = Http.parse(url).hostname
         name = "host:#{host}"
-        raise Busy, "#{host}: rests" if Rests.rest(name)
+        rest = Rests.rest(name)
+        raise Busy.new("#{host}: rests", wait: rest['till'] - Time.now.to_i) if rest
 
         response = patiently(host, name) do
           Http.follow(url, headers: { 'Accept' => 'image/*' }, max_bytes: PhotoFinder.config.max_bytes,
@@ -192,8 +220,9 @@ module PhotoFinder
 
           wait = waits.shift
           if wait.nil? || response.retry_after > wait
-            Rests.rest!(name, [response.retry_after, Rests::SLOW].max, response.status)
-            raise Busy, "#{host}: #{response.status}, too many requests"
+            seconds = [response.retry_after, Rests::SLOW].max
+            Rests.rest!(name, seconds, response.status)
+            raise Busy.new("#{host}: #{response.status}, too many requests", wait: seconds)
           end
           sleep(wait)
         end

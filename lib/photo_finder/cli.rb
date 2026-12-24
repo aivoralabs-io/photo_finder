@@ -14,6 +14,7 @@ module PhotoFinder
         photo_finder find tasks/cup.yml --out photos
         photo_finder find tasks --out photos
         photo_finder another photos/cup.jpg    another photo instead of this one
+        photo_finder banks                     which banks are on, and which keys they need
 
       photo_finder find --help tells of the options.
     TEXT
@@ -32,6 +33,7 @@ module PhotoFinder
       case (command = args.shift)
       when 'find' then find(args)
       when 'another' then another(args)
+      when 'banks' then banks(args)
       when '--version', '-v' then say(VERSION)
       when nil, 'help', '--help', '-h' then say(HELP)
       else wrong("no command #{command}")
@@ -56,7 +58,7 @@ module PhotoFinder
     end
 
     def find(args)
-      told = { out: 'photos', words: {}, threads: 4 }
+      told = { out: 'photos', words: {}, threads: 4, wait: Batch::PATIENCE }
       parser = options(told)
       parser.parse!(args)
       return say(parser.help) if told[:help]
@@ -66,10 +68,13 @@ module PhotoFinder
       from = args.first
       return find_all(from, told) if from && File.directory?(from)
 
-      result = PhotoFinder.find(from || told[:words])
+      task = Task.read(from || told[:words])
+      result = PhotoFinder.find(task, patience: told[:wait]) { waits(task.ident, _1) }
       line(result.ident, result.write(told[:out]), result)
       0
     end
+
+    def waits(ident, seconds) = @err.puts("#{ident}: waits for the limits of the banks, #{seconds} s")
 
     def another(args)
       told = {}
@@ -84,6 +89,17 @@ module PhotoFinder
 
       prepare!(told)
       args.map { another?(_1) }.all? ? 0 : 1
+    end
+
+    def banks(args)
+      told = {}
+      OptionParser.new { |all| all.on('--env FILE') { told[:env] = _1 } }.parse!(args)
+      prepare!(told)
+      PhotoFinder.states.each do |state|
+        needs = state[:needs].empty? ? 'needs no key' : "needs #{state[:needs].join(' and ')}"
+        @out.puts("#{state[:key].to_s.ljust(12)} #{state[:state].ljust(8)} #{needs}")
+      end
+      0
     end
 
     def another?(path)
@@ -103,11 +119,13 @@ module PhotoFinder
         all.on('--not WORDS', Array, 'what must not be there: jug,teapot') { told[:words]['not'] = _1 }
         all.on('--shape SHAPE', Task::SHAPES.keys, Task::SHAPES.keys.join(' | ')) { told[:words]['shape'] = _1 }
         all.on('--min-width PIXELS', Integer) { told[:words]['min_width'] = _1 }
+        all.on('--without BANKS', Array, 'banks not to be asked: openverse,nasa') { told[:without] = _1 }
         all.on('--credit', 'let in photos whose author must be named') { told[:words]['credit'] = true }
         all.on('--out FOLDER', 'where the photos go (photos)') { told[:out] = _1 }
         all.on('--env FILE', 'a file with the keys, NAME=value') { told[:env] = _1 }
         all.on('--exclude WORDS', Array, 'words no photo may have in its title or tags') { told[:exclude] = _1 }
         all.on('--threads NUMBER', Integer, 'tasks at once (4)') { told[:threads] = _1 }
+        all.on('--wait SECONDS', Integer, 'how long to wait for the limits of the banks (180)') { told[:wait] = _1 }
         all.on('--again', 'look again for what got a gradient before') { told[:again] = true }
         all.on('--verbose', 'tell what each bank answered') { told[:verbose] = true }
         all.on('-h', '--help') { told[:help] = true }
@@ -118,19 +136,37 @@ module PhotoFinder
       config = PhotoFinder.config
       config.folder ||= self.class.folder
       config.keys = EnvFile.read(told[:env], Banks.names).merge(config.keys) if told[:env]
+      config.banks = without(told[:without], config.banks) if told[:without]
       config.exclude += told[:exclude] if told[:exclude]
       config.logger.level = Logger::INFO if told[:verbose]
     end
 
+    def without(names, banks)
+      unknown = names - Banks.all.map { _1.key.to_s }
+      raise TaskError, "no bank #{unknown.join(', ')}: #{Banks.all.map(&:key).join(', ')}" if unknown.any?
+
+      banks - names.map(&:to_sym)
+    end
+
     def find_all(folder, told)
       lock = Mutex.new
-      done = Batch.new(folder, out: told[:out], threads: told[:threads], again: told[:again]) do |one|
-        lock.synchronize { one.error ? @err.puts("#{one.ident}: #{one.error}") : line(one.ident, one.path, one.result) }
+      began = PhotoFinder.now
+      done = Batch.new(folder, out: told[:out], threads: told[:threads], again: told[:again], patience: told[:wait]) do |one|
+        lock.synchronize { tell(one) }
       end.call
       failed = done.count(&:error)
       gradients = done.count { _1.result&.placeholder? }
-      @out.puts("photos: #{done.size - failed - gradients}, gradients: #{gradients}, failed: #{failed}")
+      @out.puts("photos: #{done.size - failed - gradients}, gradients: #{gradients}, failed: #{failed}, " \
+                "seconds: #{(PhotoFinder.now - began).round}")
+      asked = Banks.requests
+      @out.puts("requests: #{asked.values.sum} (#{asked.map { |key, count| "#{key} #{count}" }.join(', ')})") if asked.any?
       failed.zero? ? 0 : 1
+    end
+
+    def tell(one)
+      return waits(one.ident, one.wait) if one.wait
+
+      one.error ? @err.puts("#{one.ident}: #{one.error}") : line(one.ident, one.path, one.result)
     end
 
     def line(ident, path, result)

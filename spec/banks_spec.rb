@@ -27,21 +27,21 @@ RSpec.describe PhotoFinder::Banks do
   end
 
   it 'asks the museums, NASA and GBIF only for what they have' do
-    asked = ->(words, kind = 'photo') { described_class.rounds(words, kind: kind).map { |banks| banks.map(&:key) } }
+    asked = ->(words, kind = 'photo') { described_class.groups(words, kind: kind).map { |banks| banks.map(&:key) } }
 
     expect(asked.call('cup of coffee')).to eq([%i[pixabay openverse], %i[wikimedia]])
-    expect(asked.call('antique vase').first).to eq(%i[cleveland met rijksmuseum smk smithsonian europeana wellcome pixabay openverse])
-    expect(asked.call('planet Earth').first).to eq(%i[smithsonian nasa pixabay openverse])
-    expect(asked.call('mushrooms in a forest').first).to eq(%i[pixabay openverse smithsonian gbif])
+    expect(asked.call('antique vase').first(2)).to eq([%i[cleveland met rijksmuseum smk smithsonian europeana wellcome], %i[pixabay openverse]])
+    expect(asked.call('planet Earth').first).to eq(%i[smithsonian nasa])
+    expect(asked.call('mushrooms in a forest').first(2)).to eq([%i[pixabay openverse], %i[smithsonian gbif]])
     expect(asked.call('silhouette of a wolf').first.first).to eq(:phylopic)
     expect(asked.call('sunflowers', 'art').first.first).to eq(:cleveland)
   end
 
   it 'needs a key only where the bank does, and the order of the settings' do
     keys
-    expect(described_class.rounds('cup').flatten.map(&:key)).to eq(%i[wikimedia])
+    expect(described_class.groups('cup').flatten.map(&:key)).to eq(%i[wikimedia])
     ENV['PIXABAY_API_KEY'] = 'pixa-secret'
-    expect(described_class.rounds('cup').flatten.map(&:key)).to eq(%i[pixabay wikimedia])
+    expect(described_class.groups('cup').flatten.map(&:key)).to eq(%i[pixabay wikimedia])
     PhotoFinder.config.banks = %i[openverse nasa]
     expect(described_class[:wikimedia].off).to eq('off')
     expect(described_class[:openverse].off).to eq('no key')

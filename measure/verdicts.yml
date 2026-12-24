@@ -97,6 +97,7 @@ sneakers-black:
   "https://pixabay.com/photos/marriage-bridal-wedding-shoes-636018/": wrong
   "https://pixabay.com/photos/sports-shoes-running-shoes-sneakers-115150/": right
 sneakers-white:
+  "https://pixabay.com/photos/footwear-new-balance-shoes-sneakers-1837170/": right
   "https://pixabay.com/photos/child-foot-horror-splash-crime-8179655/": wrong
   "https://www.rawpixel.com/image/3305185/free-photo-image-running-apparel-cc0": right
 tall-boots-black:
@@ -139,6 +140,7 @@ newsroom-typewriter:
   "https://pixabay.com/photos/typewriter-vintage-old-1248088/": right
   "https://pixabay.com/photos/letters-old-typewriter-vintage-1834501/": right
 old-letters:
+  "https://pixabay.com/photos/letter-old-letter-handwriting-772504/": right
   "https://pixabay.com/photos/letter-envelope-wax-seal-2742643/": right
   "https://www.rawpixel.com/image/12230263/photo-image-paper-art-vintage": right
 printing-press:

@@ -61,15 +61,25 @@ module PhotoFinder
 
     # What the bank has for the words, kept as long as it asks.
     def photos(words, task)
-      name = [key, words, task.shape, task.min_width, task.min_height, task.credit?].to_json
-      rows = Rests.kept(name, days * 86_400) do
+      known(words, task) || begin
         awake!
-        noted { spread(measured(found(words, task))) }.map(&:row)
+        noted { spread(measured(found(words, task))) }.tap do |list|
+          Rests.keep(kept_as(words, task), list.map(&:row), days * 86_400)
+        end
       end
-      rows.map { Photo.of(_1) }
     end
 
+    # The answer it gave before, without a request; nil — there is none.
+    def known(words, task) = Rests.kept(kept_as(words, task))&.map { Photo.of(_1) }
+
+    # How much of its limits is left, 0 to 1.
+    def room = Rests.room(key, limited)
+
     private
+
+    def kept_as(words, task) = [key, words, task.shape, task.min_width, task.min_height, task.credit?].to_json
+
+    def limited = PhotoFinder.config.limits.fetch(key, limits)
 
     def value(name) = PhotoFinder.config.key(name)
 
@@ -109,7 +119,8 @@ module PhotoFinder
 
     def awake!
       rest = Rests.rest(key) or return
-      raise Busy, "#{key}: rests until #{till(rest)}, #{rest['why']}"
+      left = rest['till'] - Time.now.to_i if rest['why'] == '429'
+      raise Busy.new("#{key}: rests until #{till(rest)}, #{rest['why']}", wait: left)
     end
 
     # Whether so many seconds are left to it.
@@ -117,13 +128,12 @@ module PhotoFinder
 
     def till(rest) = Time.at(rest['till']).utc.strftime('%F %T UTC')
 
-    # Over the limit it waits for its turn, if there is the time for it.
+    # Over its limit it is passed by at once: another bank has room.
     def take_turn!
-      while (wait = Rests.full(key, PhotoFinder.config.limits.fetch(key, limits)))
-        raise Busy, "#{key}: over its limit, asked again later" unless time_for?(wait)
+      wait = Rests.full(key, limited)
+      raise Busy.new("#{key}: over its limit, room in #{wait} s", wait: wait) if wait
 
-        sleep(wait)
-      end
+      Banks.count!(key)
     end
 
     # No address in what is told: the key of some stands in it.
@@ -141,8 +151,9 @@ module PhotoFinder
     end
 
     def busy!(why, seconds = 0, least: Rests::BUSY)
-      Rests.rest!(key, [seconds, least].max, why)
-      raise Busy, "#{key}: #{why}, asked again later"
+      seconds = [seconds, least].max
+      Rests.rest!(key, seconds, why)
+      raise Busy.new("#{key}: #{why}, asked again later", wait: why == 429 ? seconds : nil)
     end
 
     # The first few whose size is not told, by the head of the file; the rest of such are left.

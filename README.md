@@ -1,22 +1,292 @@
 # photo_finder
 
-Finds a free photo of a thing: a task in, the raw file of a picture out, always. Many banks of free photos are asked side by
-side, each photo is judged by its title and tags, its file is checked, and its author, licence and page are written beside it.
-When nothing is found, a calm gradient of the same shape and size is made. It works without a single key.
+Finds a free photo of a thing: a task in, the raw file of a picture out, always.
+
+- **Thirteen banks, one call**: Pixabay, Openverse, Wikimedia Commons, museums, NASA, GBIF, PhyloPic.
+- **Works without a key.** With the keys of Pixabay and Openverse, both free, it finds far more.
+- **The photo is of the thing asked.** Each is judged by its title and tags: black shoes are not blue, shoe cream is not ice
+  cream. A doubtful one gives way to the next, a broken or small file too.
+- **Author, licence and page** are written beside every photo. By default only photos that need no credit are taken.
+- **The limits of the banks are kept.** The load is spread over them; a bank without a key, over its limit or down is passed by.
+- **Never empty hands**: when nothing is found, a calm gradient of the same shape and size, with the reason.
+- Plain Ruby, no Rails, no ImageMagick. Files are downloaded over https only, from public addresses only.
+
+The photo is the file the bank gave, untouched: resize and convert it with a tool of your own.
+
+## The first photo
+
+Ruby 3.2 or newer.
 
 ```sh
 gem install photo_finder
-photo_finder find --see "coffee cup" --out photos
+photo_finder find --see "sunflowers painting" --out photos
 ```
+
+```
+sunflowers-painting: photos/sunflowers-painting.jpg (met, cc0, https://www.metmuseum.org/art/collection/search/…)
+```
+
+That needs no key, since museums need none. For things of every day get a key of [Pixabay](#pixabay), it takes two minutes:
+
+```sh
+export PIXABAY_API_KEY=...
+photo_finder find --see "cup of coffee on a wooden table" --not jug,teapot --out photos
+```
+
+In a Gemfile:
 
 ```ruby
-result = PhotoFinder.find(see: 'cup of coffee', not: %w[jug], shape: 'wide', min_width: 1200)
-result.body       # the bytes, as the bank gave them
-result.extension  # "jpg"
-result.about      # bank, page, author, licence, credit, width, height, score, spares…
+gem 'photo_finder'
 ```
 
-Not the one you want? `PhotoFinder.another('photos/cup.jpg')`, or `photo_finder another photos/cup.jpg`, puts the next one in
-its place.
+## The task
 
-To keep the terms of each bank is the duty of whoever uses the gem.
+Only `see` is needed. The words are in English, as the banks know it best.
+
+```yaml
+# tasks/shoes.yml
+see: black leather derby shoes      # what must be seen
+neighbours: [black dress shoes]     # what may stand for it when it is not found, in this order
+not: [boots, wedding]               # what must not be there
+context: [footwear, fashion]        # one of these must be named too: for a word of two meanings
+shape: wide                         # wide (the default) | tall | square | any
+min_width: 1200
+min_height: 600
+avoid: ['https://pixabay.com/…']    # pages of photos used already
+kind: photo                         # or art | history | nature | space | silhouette, to ask the banks of it too
+credit: false                       # true: photos whose author must be named are let in
+colours: ['#7a5c3e']                # for the gradient
+```
+
+Say the thing and its colour first, the place after *on*, *in*, *at* or *with*: every noun of the thing and its colour must be
+named by the bank, the place and words like *old* or *wooden* only make a photo better.
+
+## In Ruby
+
+```ruby
+require 'photo_finder'
+
+result = PhotoFinder.find(see: 'cup of coffee', not: %w[jug], min_width: 1200)
+result.body         # the bytes, as the bank gave them
+result.extension    # "jpg"
+result.about        # bank, page, author, licence, credit, width, height, score, spares…
+result.placeholder? # true: a gradient, about['reason'] says why
+
+PhotoFinder.find('tasks/shoes.yml', out: 'photos')   # writes photos/shoes.jpg and photos/shoes.yml
+PhotoFinder.find_all('tasks', out: 'photos')         # every task of a folder, no photo twice
+PhotoFinder.another('photos/shoes.jpg')              # you do not like it: the next one in its place
+PhotoFinder.candidates(see: 'cup of coffee')         # up to nine photos to choose from, without a download
+PhotoFinder.states                                   # the banks: which are on, which need a key, what they answered last
+```
+
+### When the banks have no room
+
+A bank over its limit is passed by, and the next one is asked. Only when none that has the thing has room, the result is a
+gradient with `later?` true and `wait`, the seconds till there is room. Wait with `PhotoFinder.find(task, patience: 60)`,
+or try again from a background job:
+
+```ruby
+class PhotoJob < ApplicationJob
+  def perform(product)
+    result = PhotoFinder.find(see: product.photo_words)
+    return PhotoJob.set(wait: result.wait || 10.minutes).perform_later(product) if result.later?
+
+    product.photo.attach(io: StringIO.new(result.body), filename: "photo.#{result.extension}")
+    product.update!(photo_author: result.about['author'], photo_page: result.about['page'])
+  end
+end
+```
+
+(Count the tries in a job of your own: a bank may be down for long.) `later?` without `wait` means that a bank was down, refused
+its key, or that no bank is on.
+
+### Settings
+
+```ruby
+PhotoFinder.configure do |config|
+  config.keys = { 'PIXABAY_API_KEY' => '…' }     # else the environment is read
+  config.store = Rails.cache                     # answers of the banks for a day, and their limits
+  config.banks -= %i[openverse nasa]             # do without these
+  config.exclude = %w[cigarette alcohol]         # words no photo may have
+  config.limits = { pixabay: [[50, 60]] }        # requests, seconds: your own limit of a bank
+  config.user_agent = 'my-shop/1.0 (+https://…)' # how you call yourself to the banks
+  config.check = ->(bytes, extension) { true }   # look at the file yourself; false: the next one
+end
+```
+
+**Several processes** must share one store, or together they go over the limits. `config.folder = 'tmp/photo_finder'` serves the
+processes of one computer; a cache such as `Rails.cache` those of many. It needs `read`, `write`, `delete` and `increment`, which
+begins from nothing by itself. All settings: [configuration.rb](lib/photo_finder/configuration.rb).
+
+## The command
+
+```sh
+photo_finder find tasks --out photos    # every *.yml of the folder; what was found before stays
+photo_finder another photos/shoes.jpg   # another one instead of it
+photo_finder banks                      # which banks are on and which keys they need
+photo_finder find --help
+```
+
+`--env FILE` reads the keys from a file of lines `NAME=value`. A folder of tasks waits for the limits of the banks up to
+`--wait` 180 seconds. At the end it tells the photos, the gradients, the seconds and the requests to each bank. A site of 55
+photos took about two requests a photo, so the keys of Pixabay and Openverse together have room for up to 80 photos a minute.
+
+## The banks
+
+**To keep the terms of each bank is the duty of whoever uses the gem.** What stands here was read in December 2026; the terms
+are at the links, and they change. The rights of people, brands and buildings in a photo are yours to think of as well.
+
+| Bank | Good for | Key | Credit |
+|---|---|---|---|
+| [Pixabay](#pixabay) | things of every day | free, at once | not needed |
+| [Openverse](#openverse) | things of every day | free, by one request | by the licence; a notice in your product |
+| [Wikimedia Commons](#wikimedia-commons) | everything, asked last | none | by the licence |
+| [Smithsonian](#smithsonian-open-access) | history, art, nature, space | free, by mail | not needed |
+| [Europeana](#europeana) | history, art | free | by the rights of the item |
+| [Museums](#museums) | art, history | none | not needed |
+| [Wellcome Collection](#wellcome-collection) | history of medicine and science | none | by the licence |
+| [NASA](#nasa) | space | none | always |
+| [GBIF](#gbif) | plants, animals, mushrooms | none | by the licence |
+| [PhyloPic](#phylopic) | silhouettes | none | by the licence |
+
+Photos that need a credit are let in only with `credit: true` in the task; then show `about['credit']` beside the photo.
+
+**To do without a bank** say so: `config.banks -= [:openverse]`, or `--without openverse` in the command. A bank whose key is not
+given is simply off.
+
+### Pixabay
+
+Trades, food, people, interiors, nature. The most useful one, begin with it.
+
+1. Make a free account: <https://pixabay.com/accounts/register/>
+2. Signed in, open <https://pixabay.com/api/docs/>; the key stands beside the parameter `key`.
+3. `PIXABAY_API_KEY=…`
+
+- Base URL: `https://pixabay.com/api/`
+- Limits: 100 requests in 60 seconds for a key. Answers must be kept for 24 hours, and the gem keeps them. **Systematic mass
+  downloads are not allowed.** Links to their files may not be used for good: keep the photo yourself.
+- Licence: [their own](https://pixabay.com/service/license-summary/), no credit needed; if you show the results of a search, say
+  where they are from. The files are not to be sold as they are.
+
+### Openverse
+
+One search over many collections of open works.
+
+1. There is no form, one request registers an application; its name must be unique:
+
+   ```sh
+   curl -X POST https://api.openverse.org/v1/auth_tokens/register/ -H 'Content-Type: application/json' \
+     -d '{"name": "photos of my shop", "description": "Finds open photos for a shop", "email": "YOUR MAIL"}'
+   ```
+2. Keep `client_id` and `client_secret` of the answer, they are shown once.
+3. Open the link in the letter that comes; till then the limits are very small.
+4. `OPENVERSE_CLIENT_ID=…` and `OPENVERSE_CLIENT_SECRET=…`
+
+- Base URL: `https://api.openverse.org/v1/`
+- Limits: their pages give no numbers; the gem keeps to 100 requests a minute and 10,000 a day.
+- Licence: of each work. Without `credit` only CC0 and public domain are asked for. **Your product must say prominently that it
+  uses Openverse** and that Openverse does not endorse it; copying the catalogue is forbidden
+  ([terms](https://docs.openverse.org/terms_of_service.html)).
+
+### Wikimedia Commons
+
+Cities, food, crafts, machines, nature, history. It is slower, so it is asked when the others have nothing. No key.
+
+- Base URL: `https://commons.wikimedia.org/w/api.php`
+- Limits: 200 requests a minute for a program that says who it is, 10 for one that does not. The gem does; `WIKIMEDIA_CONTACT=…`,
+  a mail or a page of yours, is added for them alone, as they ask.
+- Licence: of each file ([how to reuse](https://commons.wikimedia.org/wiki/Commons:Reusing_content_outside_Wikimedia)).
+
+### Smithsonian Open Access
+
+Objects of the national museums of the USA: history, science, art, aircraft.
+
+1. Ask for a key at <https://api.data.gov/signup/>
+2. `SMITHSONIAN_API_KEY=…`
+
+- Base URL: `https://api.si.edu/openaccess/api/v1.0/`
+- Limits: 1,000 requests an hour for a key, the usual of api.data.gov.
+- Licence: only CC0 is asked for, no credit needed ([questions and answers](https://www.si.edu/openaccess/faq)).
+
+### Europeana
+
+Heritage of Europe: art, old photographs, books, dress.
+
+1. Make an account at <https://www.europeana.eu> and open *Manage API keys*: <https://www.europeana.eu/account/api-keys>
+2. A personal key is given at once, for trying. For a service of yours ask there for a project key, they answer in 1 to 5
+   working days.
+3. `EUROPEANA_API_KEY=…`
+
+- Base URL: `https://api.europeana.eu/record/v2/`
+- Limits: no numbers are given; those of a personal key are small.
+- Licence: the rights of each item; without `credit` only public domain and CC0
+  ([terms](https://www.europeana.eu/en/rights/terms-of-use)).
+
+### Museums
+
+No key and no credit: only CC0 and public domain works are taken. The museums are glad to be named.
+
+| Museum | Base URL | Limits | Terms |
+|---|---|---|---|
+| The Met, New York | `https://collectionapi.metmuseum.org/public/collection/` | 80 a second | [images](https://www.metmuseum.org/policies/image-resources) |
+| Cleveland Museum of Art | `https://openaccess-api.clevelandart.org/api/` | none given | [open access](https://www.clevelandart.org/open-access) |
+| Rijksmuseum, Amsterdam | `https://data.rijksmuseum.nl/` | none given | [policy](https://data.rijksmuseum.nl/policy/) |
+| SMK, Copenhagen | `https://api.smk.dk/api/v1/` | none given | [SMK Open](https://www.smk.dk/en/article/smk-open/) |
+
+### Wellcome Collection
+
+History of science, medicine and daily life. No key.
+
+- Base URL: `https://api.wellcomecollection.org/catalogue/v2/`. Limits: none given.
+- Licence: of each picture; without `credit` only CC0 and public domain ([for developers](https://developers.wellcomecollection.org/)).
+
+### NASA
+
+Space and the Earth from above. No key.
+
+- Base URL: `https://images-api.nasa.gov/`. Limits: none given.
+- NASA must be named as the source, so it is asked only with `credit: true`. Nothing may look as if NASA endorsed you, and its
+  insignia are not free ([rules](https://www.nasa.gov/nasa-brand-center/images-and-media/)).
+
+### GBIF
+
+Real photos of plants, animals and mushrooms, made by observers. No key.
+
+- Base URL: `https://api.gbif.org/v1/`. Limits: none promised; many quick searches are slowed down.
+- Licence: of each photo; without `credit` only CC0 and public domain ([terms](https://www.gbif.org/terms)).
+
+### PhyloPic
+
+Silhouettes of animals and plants: ask for a `silhouette of a wolf`. No key.
+
+- Base URL: `https://api.phylopic.org/`. Limits: none given.
+- Licence: of each picture ([usage](https://www.phylopic.org/articles/image-usage)).
+
+### Why not the others
+
+**Unsplash** by its API wants the photos shown from its own addresses, with a credit; **Pexels** gives out no new keys at present;
+**Coverr** has videos, not photos. So they are not here. A bank of your own is a class:
+
+```ruby
+class Shelf < PhotoFinder::Bank
+  about title: 'Our shelf', base_url: 'https://photos.example.org/api', env: %w[SHELF_KEY]
+
+  def found(words, _task)
+    json('/search', { q: words, key: value('SHELF_KEY') }).fetch('photos').map do |one|
+      photo(url: one['file'], width: one['width'], height: one['height'], licence: 'cc0', page: one['page'], about: one['tags'])
+    end
+  end
+end
+
+PhotoFinder::Banks.register(Shelf)
+PhotoFinder.configure { |config| config.banks = [:shelf, *config.banks] }
+```
+
+## Development
+
+`bundle exec rspec` and `bundle exec rubocop`; the specs need no network and no key. `measure/` tells whether a change of the
+judging made it better: it keeps the answers of the banks once and compares the photos chosen.
+
+## Licence
+
+[MIT](LICENSE) for the code. The photos have the licences of their authors.

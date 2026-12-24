@@ -126,13 +126,81 @@ RSpec.describe PhotoFinder::Finder do
     expect(PhotoFinder::Rests.rest(:pixabay)).to include('why' => 'slow')
   end
 
-  it 'keeps within half the limit of a bank' do
-    PhotoFinder.config.limits = { pixabay: [[4, 86_400]] }
+  describe 'the limits' do
+    let(:openverse) { %r{api\.openverse\.org/v1/images} }
+
+    before do
+      keys(PIXABAY_API_KEY: 'pixa-secret', OPENVERSE_CLIENT_ID: 'id', OPENVERSE_CLIENT_SECRET: 'secret')
+      PhotoFinder.config.banks = %i[pixabay openverse]
+      stub_request(:post, %r{auth_tokens/token}).to_return(body: { access_token: 'token', expires_in: 40_000 }.to_json)
+      row = { url: 'https://files.test/1', width: 3000, height: 2000, license: 'cc0', title: 'cup of coffee on a table of wood', foreign_landing_url: 'https://files.test/page' }
+      answers(openverse, { results: [row] })
+      stub_request(:get, 'https://files.test/1').to_return(body: jpeg(3000, 2000))
+      answers(pixabay, hits(cup: 'coffee, cup, table, wood'))
+      file('cup')
+    end
+
+    it 'passes by a bank without room, and the next one gives the photo' do
+      PhotoFinder.config.limits = { pixabay: [[1, 86_400]] }
+      banks = Array.new(4) { |i| find("cup of coffee on table #{i}").about['bank'] }
+
+      expect(banks.tally).to eq('pixabay' => 1, 'openverse' => 3)
+      expect(WebMock).to have_requested(:get, pixabay).once
+    end
+
+    it 'spreads the load of many tasks over the banks, and asks one for a photo' do
+      asked = Hash.new(0)
+      40.times { |i| asked[find(min_width: 1000 + i).about['bank']] += 1 }
+
+      expect(asked).to match('pixabay' => be_between(15, 25), 'openverse' => be_between(15, 25))
+      expect(WebMock).to have_requested(:get, pixabay).times(asked['pixabay'])
+      expect(WebMock).to have_requested(:get, openverse).times(asked['openverse'])
+    end
+
+    it 'says of a gradient that there was no room, or that nothing shows it' do
+      PhotoFinder.config.limits = { pixabay: [[1, 86_400]], openverse: [[3, 86_400]] }
+      expect(find('dragon')).to have_attributes(later?: false, wait: nil, about: include('reason' => 'nothing shows it: dragon'))
+
+      result = find('white dragon')
+      expect(result).to have_attributes(placeholder?: true, later?: true, wait: be_between(1, 100_000))
+      expect(result.about['reason']).to match(/no room at the banks in the time given: pixabay: over its limit, room in \d+ s/)
+    end
+
+    it 'waits when told, and is told how long' do
+      PhotoFinder.config.limits = { pixabay: [[1, 2]], openverse: [[2, 86_400]] }
+      waits = []
+      2.times { find("cup of coffee on table #{_1}") }
+      result = PhotoFinder.find({ see: 'cup of coffee on wood' }, patience: 9) { waits << _1 }
+
+      expect(result.about['bank']).to eq('pixabay')
+      expect(waits).to all(be_between(1, 4))
+      expect(waits).not_to be_empty
+    end
+
+    it 'never lets through more than the limit in any window' do
+      now = Time.at(1_800_000_000)
+      allow(Time).to receive(:now) { now }
+      passed = Array.new(400) do
+        now += 0.25
+        now.to_f unless PhotoFinder::Rests.full(:some, [[20, 10]])
+      end.compact
+
+      expect(passed.size).to be > 150
+      expect(passed.map { |one| passed.count { _1.between?(one, one + 9.9) } }.max).to be <= 20
+      expect(PhotoFinder::Rests.room(:some, [[20, 10]])).to be_between(0, 0.3)
+      expect(PhotoFinder::Rests.room(:other, [[20, 10]])).to eq(1)
+    end
+  end
+
+  it 'keeps within the limit of a bank' do
+    PhotoFinder.config.limits = { pixabay: [[3, 86_400]] }
     answers(pixabay, hits(one: 'river'))
     results = Array.new(3) { find("river #{_1}") }
 
     expect(WebMock).to have_requested(:get, pixabay).twice
     expect(results.last.about['reason']).to include('over its limit')
+    expect(results.last).to have_attributes(later?: true, wait: be_between(1, 100_000))
+    expect { PhotoFinder.candidates(see: 'river') }.to raise_error(PhotoFinder::Busy) { |e| expect(e.wait).to be_between(1, 100_000) }
   end
 
   it 'lets in a photo that needs a credit only when told, with what must be said' do
@@ -141,6 +209,7 @@ RSpec.describe PhotoFinder::Finder do
     stub_request(:get, 'https://files.test/moon').to_return(body: jpeg(1920, 1280))
 
     expect(find('moon')).to be_placeholder
+    expect(WebMock).not_to have_requested(:get, /nasa/)
     expect(find('moon', credit: true).about).to include('bank' => 'nasa', 'credit' => 'NASA')
   end
 

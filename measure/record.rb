@@ -20,7 +20,7 @@ tasks = YAML.load_file(tasks).map { |ident, told| PhotoFinder::Task.new(told.mer
 # { bank => [[words, task], …] }
 asked = Hash.new { |all, bank| all[bank] = [] }
 tasks.each do |task|
-  task.phrases.each { |words| PhotoFinder::Banks.rounds(words, kind: task.kind).flatten.each { |bank| asked[bank] << [words, task] } }
+  task.phrases.each { |words| PhotoFinder::Banks.groups(words, kind: task.kind).flatten.each { |bank| asked[bank] << [words, task] } }
 end
 
 def ask(bank, words, task, tries = 4)

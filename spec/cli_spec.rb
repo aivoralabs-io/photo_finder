@@ -42,7 +42,7 @@ RSpec.describe PhotoFinder::CLI do
     task('wrong', 'look: cup')
 
     expect(run('find', tasks, '--out', photos)).to eq(1)
-    expect(out.string).to include('photos: 2, gradients: 1, failed: 1')
+    expect(out.string).to match(/photos: 2, gradients: 1, failed: 1, seconds: \d+\nrequests: 3 \(pixabay 3\)/)
     expect(err.string).to include('wrong: unknown in the task: look')
     expect([about('cup')['page'], about('hall/cup')['page']].uniq.size).to eq(2)
     expect(about('dragon')).to include('file' => 'dragon.png', 'placeholder' => true)
@@ -56,6 +56,24 @@ RSpec.describe PhotoFinder::CLI do
     expect(run('find', tasks, '--out', photos, '--again')).to eq(0)
     expect(about('dragon')).to include('file' => 'dragon.jpg')
     expect(File.exist?(File.join(photos, 'dragon.png'))).to be(false)
+  end
+
+  it 'waits for the limits of the banks, no longer than told' do
+    PhotoFinder.config.banks = [:pixabay]
+    PhotoFinder.config.within = 0.5
+    PhotoFinder.config.limits = { pixabay: [[1, 2]] }
+    task('cup', 'see: cup of coffee')
+    task('mug', 'see: coffee cup')
+
+    expect(run('find', tasks, '--out', photos, '--wait', '30')).to eq(0)
+    expect(out.string).to include('photos: 2, gradients: 0, failed: 0')
+    expect(err.string).to match(/(cup|mug): waits for the limits of the banks, [1-4] s/)
+    PhotoFinder.config.store = PhotoFinder::Store::Memory.new
+    PhotoFinder.config.limits = { pixabay: [[1, 86_400]] }
+    task('table', 'see: cup of black coffee')
+    task('spoon', 'see: black cup of coffee')
+    expect(run('find', tasks, '--out', photos, '--wait', '1')).to eq(0)
+    expect(out.string).to include('photos: 0, gradients: 2, failed: 0').or include('photos: 1, gradients: 1, failed: 0')
   end
 
   it 'finds another instead of a photo' do
@@ -76,6 +94,14 @@ RSpec.describe PhotoFinder::CLI do
     expect(run('find', tasks, '--out', tasks)).to eq(2)
     expect(run('find', File.join(tasks, 'cup.yml'), '--out', tasks)).to eq(1)
     expect(File.read(File.join(tasks, 'cup.yml'))).to eq('see: cup of coffee')
+  end
+
+  it 'tells of the banks, and leaves out those not wanted' do
+    expect(run('banks')).to eq(0)
+    expect(out.string).to match(/^pixabay +on +needs PIXABAY_API_KEY$/).and match(/^openverse +no key +needs OPENVERSE_CLIENT_ID and OPENVERSE_CLIENT_SECRET$/).and match(/^met +on +needs no key$/)
+    expect(run('find', '--see', 'cup of coffee', '--out', photos, '--without', 'pixabay')).to eq(0)
+    expect(about('cup-of-coffee')).to include('placeholder' => true)
+    expect(run('find', '--see', 'cup', '--without', 'pixabai')).to eq(2)
   end
 
   it 'tells how it is used' do
