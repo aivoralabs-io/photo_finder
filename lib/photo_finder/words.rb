@@ -42,11 +42,23 @@ module PhotoFinder
     # seldom what is meant unless asked for
     SELDOM = %w[baby child toddler infant toy doll wedding bride groom halloween christmas easter cosplay landmark london paris
                 eiffel colosseum illustration cartoon clipart render rendering cgi mockup wallpaper collage meme chroma
-                monochrome sepia victorian unidentified documentary flag souvenir art homeless poverty beggar slum tribal ruin
+                unidentified documentary flag souvenir art homeless poverty beggar slum tribal ruin
                 amphitheater abandoned derelict decay].freeze
     # a picture that is not a photo, or a very old one: only for a task of art or history
     DRAWN = %w[painting drawing sketch engraving etching lithograph woodcut daguerreotype ambrotype tintype artwork statue
                sculpture figurine poster stamp].freeze
+    # an old picture, a copy of one or one without colour: it loses to any of today, unless the task asks for such
+    ARCHIVE = ['scan', 'scanned', 'monochrome', 'sepia', 'victorian', 'archive', 'archival', 'embroidery', 'sampler',
+               'needlework', 'postcard', 'stereograph', 'stereoscopic', 'halftone', 'albumen', 'glass negative', 'glass plate',
+               'lantern slide', 'photographic print', 'silver print', 'art print', 'old photo', 'historical image',
+               'historical photograph', 'library of congress', 'bain news service'].freeze
+    ASKS_OLD = %w[old vintage retro antique ancient historic historical history medieval monochrome sepia victorian archive
+                  archival century].freeze
+    # a photo made before it is an old one
+    MODERN = 1990
+    # a year of that time in the title, but not a number of a file or a size
+    OLD_YEAR = /(?<!img |dsc |dscn |dscf |\w|\.|-)(1[4-8]\d\d|19[0-8]\d)s?(?![\w.]|-\d|\s?(?:px|x\s|×))/
+    AGED = 0.25
     PERSONS = %w[person man woman girl boy model couple portrait].freeze
     # a kitchen is a room, and not what is cooked there
     ROOMS = %w[kitchen bedroom bathroom].freeze
@@ -94,7 +106,8 @@ module PhotoFinder
     # How sure it is, 0 to 1, that the photo is of the very thing. 0 — something that must be named is not, the first colour
     # named is another one, or there is what no site shows. context: words of which one at least must be there; colours: of
     # the thing meant, when these words are a neighbour of it and name none: another colour is refused, silence is not.
-    def score(about, words, context: [], colours: [])
+    # kind: that of the task; year: when the photo was made; old: whether an old one is as good as any.
+    def score(about, words, context: [], colours: [], kind: 'photo', year: nil, old: asks_old?(words, kind))
       asked = asked(words)
       said = places(about)
       meant = asked.all + context.flat_map { list(_1) }
@@ -102,8 +115,27 @@ module PhotoFinder
 
       sure = 0.45 + (0.25 * share(asked.loose, said)) + (0.2 * weight(asked.must + asked.colours, said)) +
              (0.1 * share(asked.place, said))
-      (sure - doubt(said, meant) - vague(said, asked)).clamp(0, 1).round(2)
+      sure -= AGED if !old && aged?(about, year, meant)
+      (sure - doubt(said, meant, kind) - vague(said, asked)).clamp(0, 1).round(2)
     end
+
+    # Whether an old picture is what is asked for.
+    def asks_old?(words, kind = 'photo')
+      (subjects(words) | [kind.to_sym]).intersect?(%i[art history]) || list(words).intersect?(ASKS_OLD) ||
+        words.to_s.match?(OLD_YEAR)
+    end
+
+    # Whether it is an old picture, or a copy of one. A photo of today of an old house names its year too, so the words are
+    # looked at only when the bank does not tell when the photo was made.
+    def aged?(about, year, meant = [])
+      return true if year && year < MODERN
+
+      said = stems(about)
+      signs.any? { |sign| sign.all? { said.include?(_1) } && (sign - meant).any? } ||
+        (year.nil? && about.to_s.downcase.match?(OLD_YEAR))
+    end
+
+    def signs = @signs ||= ARCHIVE.map { list(_1) }.freeze
 
     # All that must be named is, in the right colour.
     def named?(said, asked, colours)
@@ -120,8 +152,10 @@ module PhotoFinder
     end
 
     # What is there and was not asked for.
-    def doubt(said, meant)
-      drawn = !subjects(meant.join(' ')).intersect?(%i[art history silhouette]) && (DRAWN - meant).any? { said.key?(_1) }
+    def doubt(said, meant, kind = 'photo')
+      drawn = !(subjects(meant.join(' ')) | [kind.to_sym]).intersect?(%i[art history silhouette]) && (DRAWN - meant).any? do
+        said.key?(_1)
+      end
       meant += MANY['child'] if meant.include?('child')
       seldom = (SELDOM - meant).count { said.key?(_1) }
       person = !meant.intersect?(PERSONS) && PERSONS.any? { said.fetch(_1, 9) < 5 }

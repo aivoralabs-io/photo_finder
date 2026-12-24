@@ -8,10 +8,18 @@ module PhotoFinder
     SPARES = 5
     # a file is of the size told, or nearly
     TOLD = 0.9
+    # photos so near to the best one are as good, and any of them may be taken
+    AS_GOOD = 0.05
 
-    def initialize(task, taken: Taken.new)
+    # used: the photos no photo of the task may be like, see Used.
+    def initialize(task, used: Used.new)
       @task = task
-      @taken = taken
+      @used = Used.of(used)
+      @faded = Set.new
+      @eyes = PhotoFinder.config.eyes
+      @seen = {}
+      @unsure = []
+      @small = {}
       @avoid = task.avoid.to_set
       @hosts = Hosts.new
     end
@@ -19,8 +27,8 @@ module PhotoFinder
     # patience: seconds the caller is ready to wait for the limits of the banks; when only they are in the way of a good photo,
     # and there will be room by then, nil is given back, and wait says in how many seconds to call again.
     def call(spares: [], patience: 0)
-      searches(spares, patience) do |photos, all|
-        result = first_good(photos, all)
+      searches(spares, patience) do |photos, all, last|
+        result = first_good(last ? photos : picked(photos, all), all, last: last)
         return result if result
       end
       gradient unless worth?(patience)
@@ -33,8 +41,8 @@ module PhotoFinder
     # there are none because the banks did not answer — Busy.
     def candidates(count)
       searches([], 0) do |_, all|
-        photos = all.reject { avoided?(_1) || @taken.include?(_1.name) }
-        return photos.first(count) if photos.any?
+        photos = all.reject { avoided?(_1) || @used.include?(_1.name) }
+        return picked(photos, all).first(count) if photos.any?
       end
       raise Busy.new(@wrong.uniq.join('; '), wait: wait) if @later
 
@@ -44,8 +52,9 @@ module PhotoFinder
     private
 
     # What to try, list by list: the spares, the library, for each of the words what is good at the banks, asked one after
-    # another till one has it; at the end those that will do, of all the words, the best first. The second list is all that
-    # there is so far, for the spares.
+    # another till one has it; at the end those that will do, of all the words, the best first, after them those the sight is
+    # not sure of, and old pictures.
+    # The second list is all that there is so far, for the spares.
     def searches(spares, patience)
       @wrong = []
       @later = false
@@ -56,16 +65,40 @@ module PhotoFinder
         found = []
         answers(words) do |photos|
           found = judged(found + photos) { score(_1, words) }
-          good = found.take_while { _1.score >= Words::GOOD }
+          good = found.select { _1.score >= Words::GOOD && !aged?(_1) }
           yield good, found if good.any?
         end
         found
       end
       return if worth?(patience)
 
-      weak = weak.uniq(&:name).sort_by.with_index { |photo, i| [-photo.score, i] }
-      yield weak, weak
+      weak = ordered(weak.uniq(&:name))
+      yield weak.reject { aged?(_1) }, weak
+      unsure = @unsure.sort_by.with_index { |photo, i| [-photo.sight.to_f, i] }
+      old = ordered(weak.select { aged?(_1) && _1.score >= Words::LEAST })
+      yield [*unsure, *old].uniq(&:name), weak, true
     end
+
+    def ordered(photos) = photos.sort_by.with_index { |photo, i| [-photo.score, i] }
+
+    # Those as good as the best one are taken not in the order of the bank, which all who ask get, but by the ident of the
+    # task: always the same for it, another for another one. Whose idea is far from that of the photos used goes first.
+    def picked(photos, all)
+      best = photos.first&.score or return photos
+      equal, others = photos.partition { _1.score >= [best - AS_GOOD, Words::GOOD].max }
+      return photos if equal.size < 2
+
+      weights = Used.weights(all)
+      equal.sort_by do |photo|
+        [@used.nearness(photo, weights).round(1), Digest::SHA256.hexdigest("#{@task.ident} #{photo.name}")]
+      end + others
+    end
+
+    # An old picture, or one without colour, when the task does not ask for such.
+    def aged?(photo) = @faded.include?(photo.name) || (!old_too? && Words.aged?(photo.about, photo.year, Words.list(@task.see)))
+
+    # Whether an old picture is as good as any.
+    def old_too? = @old_too ||= Words.asks_old?([@task.see, *@task.context].join(' '), @task.kind)
 
     def worth?(patience) = !wait.nil? && wait <= patience
 
@@ -104,7 +137,11 @@ module PhotoFinder
       photos.select { _1.score >= Words::LEAST }.sort_by.with_index { |photo, i| [-photo.score, i] }
     end
 
-    def score(photo, words) = Words.score(photo.about, words, context: @task.context, colours: @task.named_colours)
+    def score(photo, words)
+      sure = Words.score(photo.about, words, context: @task.context, colours: @task.named_colours, kind: @task.kind,
+                                             year: photo.year, old: old_too? || Words.asks_old?(words))
+      @faded.include?(photo.name) ? [sure - Words::AGED, 0].max.round(2) : sure
+    end
 
     def unwanted = @task.unwanted + PhotoFinder.config.exclude
 
@@ -116,29 +153,99 @@ module PhotoFinder
     def avoided?(photo) = [photo.page, photo.url, photo.path].compact.any? { @avoid.include?(_1) }
 
     # The first whose file is good; the others of all are its spares.
-    def first_good(photos, all)
+    def first_good(photos, all, last: false)
       photos.each do |photo|
-        next if avoided?(photo) || @failed.include?(photo.name) || !@taken.take!(photo.name)
+        next if avoided?(photo) || @failed.include?(photo.name) || (put_off?(photo) && !last) || !@used.take!(photo)
 
         begin
+          next unless seen?(photo, small(photo), last)
+
           body = photo.path ? File.binread(photo.path) : @hosts.download(photo.url)
           picture = checked(body)
+          next unless small(photo) || seen?(photo, body, last)
         rescue Error, SystemCallError => e
-          @taken.free!(photo.name)
-          @failed << photo.name
-          busy!(e) if e.is_a?(Busy)
-          @wrong << "#{photo.name}: #{e.is_a?(Error) ? e.message : e.class}"
+          refuse!(photo, e)
           next
         end
-        spares = all.reject { @taken.include?(_1.name) || @failed.include?(_1.name) || avoided?(_1) }.first(SPARES)
-        return result(body, picture, { **told(photo), 'spares' => spares.map(&:row) })
+        spares = all.reject { @used.include?(_1.name) || @failed.include?(_1.name) || avoided?(_1) }.first(SPARES)
+        about = { **told(photo), 'spares' => spares.map(&:row) }
+        @used.keep!(about.slice('page', 'url', 'path', 'author', 'about', 'look').compact)
+        return result(body, picture, about)
       end
       nil
     end
 
+    # It was looked at already and is left for the end.
+    def put_off?(photo) = @faded.include?(photo.name) || @seen.key?(photo.name)
+
+    def refuse!(photo, error)
+      @used.free!(photo.name)
+      @failed << photo.name
+      busy!(error) if error.is_a?(Busy)
+      @wrong << "#{photo.name}: #{error.is_a?(Error) ? error.message : error.class}"
+    end
+
+    # The small copy the bank has, to look at before the file; nil — there is none, or it does not come.
+    def small(photo)
+      @small.fetch(photo.name) do
+        @small[photo.name] = (@hosts.download(photo.thumb) if photo.thumb)
+      rescue Error
+        @small[photo.name] = nil
+      end
+    end
+
+    # Whether it looks like none of those used and, till the last, is not black and white.
+    def seen?(photo, bytes, last)
+      return true unless bytes
+
+      look = Look.new(bytes)
+      photo.look = look.print
+      if !last && !old_too? && look.grey?
+        @faded << photo.name
+        photo.score = [photo.score.to_f - Words::AGED, 0].max.round(2)
+        @used.free!(photo.name)
+        return false
+      end
+      return false unless shows?(photo, bytes, last)
+      return true if (photo.look || @seen[photo.name]).nil? || @used.take!(photo, look: photo.look, eye: @seen[photo.name])
+
+      raise Error, 'looks like one used already'
+    end
+
+    # Whether the sight, when it is on, sees there what is asked. What it is not sure of waits for the end.
+    def shows?(photo, bytes, last)
+      return true if @eyes.nil? || last
+
+      photo.sight = sight(photo, bytes) if @seen.size < PhotoFinder.config.glances
+      return true if photo.sure
+
+      @unsure << photo
+      @used.free!(photo.name)
+      false
+    end
+
+    # How near the picture is to the words of the task, the thing or a neighbour; nil — it cannot be looked at.
+    def sight(photo, bytes)
+      vector = @seen[photo.name] = @eyes.picture(bytes) or return
+      near = nearest(vector, @task.phrases)
+      other = nearest(vector, [*@task.unwanted, *(Sight::DRAWN unless old_too?)])
+      raise Error, 'the sight sees something else' if near < Sight::OTHER || near < other
+
+      photo.sure = near >= Sight::SHOWS
+      near.round(3)
+    rescue Error
+      raise
+    rescue StandardError => e
+      PhotoFinder.log(:warn, "the sight: #{e.class}")
+      @seen[photo.name] = nil
+    end
+
+    def nearest(vector, texts) = texts.map { Sight.near(vector, @eyes.words(_1)) }.max || -1
+
     def told(photo)
       { 'bank' => photo.bank, 'page' => photo.page, 'url' => photo.url, 'path' => photo.path, 'author' => photo.author,
-        'licence' => photo.licence, 'credit' => photo.credit, 'about' => photo.about.to_s[0, 300], 'score' => photo.score }
+        'licence' => photo.licence, 'credit' => photo.credit, 'about' => photo.about.to_s[0, 300], 'score' => photo.score,
+        'sure' => photo.sure || false, 'sight' => photo.sight, 'look' => photo.look&.to_s(16) }
     end
 
     def checked(body)

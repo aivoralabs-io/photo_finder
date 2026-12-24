@@ -6,6 +6,8 @@ module PhotoFinder
     class Pixabay < Bank
       # the longer side of the file it gives, whatever it tells of the original
       SIDE = 1280
+      # the most it gives for one request
+      MOST = 200
       about title: 'Pixabay', env: %w[PIXABAY_API_KEY], licence: 'Pixabay',
             terms_url: 'https://pixabay.com/service/license-summary/',
             base_url: 'https://pixabay.com/api', register_url: 'https://pixabay.com/accounts/register/',
@@ -15,7 +17,7 @@ module PhotoFinder
         orientation = { 'wide' => 'horizontal', 'tall' => 'vertical' }.fetch(task.shape, 'all')
         data = json('/',
                     { key: value('PIXABAY_API_KEY'), q: words[0, 100], image_type: 'photo', orientation: orientation,
-                      per_page: 60 })
+                      per_page: MOST })
         data.fetch('hits').map do |one|
           sides = one.values_at('imageWidth', 'imageHeight')
           part = [SIDE / sides.max.to_f, 1].min

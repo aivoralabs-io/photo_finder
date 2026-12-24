@@ -3,8 +3,11 @@
 module PhotoFinder
   # A photo of a bank before it is downloaded. licence: cc0, pdm, cc-by 4.0, cc-by-sa 4.0 or the name of the terms of the bank;
   # about: what the bank says of it, its title and tags; credit: what must be told beside it; path: the file of a library;
-  # thumb: a small copy to show, where the bank has one; score: how sure it is that it shows what is asked, 0 to 1.
-  Photo = Struct.new(:bank, :url, :thumb, :path, :width, :height, :author, :licence, :page, :about, :credit, :score,
+  # thumb: a small copy to show, where the bank has one; year: when it was made, where the bank tells; look: its print, see
+  # Look; score: how sure it is by its words that it shows what is asked, 0 to 1; sight: how near the picture itself is to the
+  # words, and sure: whether that is enough, see Sight.
+  Photo = Struct.new(:bank, :url, :thumb, :path, :width, :height, :author, :licence, :page, :about, :credit, :score, :year, :look,
+                     :sight, :sure,
                      keyword_init: true) do
     # From a row of the store or of the file beside a picture.
     def self.of(row)
@@ -22,17 +25,5 @@ module PhotoFinder
 
     # What it is known by.
     def name = [page, url, path].find { !_1.to_s.empty? }
-  end
-
-  # The photos taken in one run, so that two tasks do not get one photo.
-  class Taken
-    def initialize(names = [])
-      @names = names.to_set
-      @lock = Mutex.new
-    end
-
-    def take!(name) = @lock.synchronize { @names.add?(name) }
-    def free!(name) = @lock.synchronize { @names.delete(name) }
-    def include?(name) = @lock.synchronize { @names.include?(name) }
   end
 end

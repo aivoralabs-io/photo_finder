@@ -74,10 +74,48 @@ result.placeholder? # true: a gradient, about['reason'] says why
 
 PhotoFinder.find('tasks/shoes.yml', out: 'photos')   # writes photos/shoes.jpg and photos/shoes.yml
 PhotoFinder.find_all('tasks', out: 'photos')         # every task of a folder, no photo twice
+PhotoFinder.find_many(see: 'coffee', count: 15)      # fifteen different ones for one article
 PhotoFinder.another('photos/shoes.jpg')              # you do not like it: the next one in its place
 PhotoFinder.candidates(see: 'cup of coffee')         # up to nine photos to choose from, without a download
 PhotoFinder.states                                   # the banks: which are on, which need a key, what they answered last
 ```
+
+### No photo twice
+
+Within one `find_all` or `find_many` no photo comes twice, nor two that look alike, nor two of one series. For a longer memory
+give a list of the photos used, and the new ones are added to it:
+
+```ruby
+used = PhotoFinder::Used::Log.new('used.jsonl')      # a file; or an Array, or anything of yours with each and <<
+PhotoFinder.find_all('tasks', out: 'photos', used: used)
+PhotoFinder.find_many({ see: 'coffee', ident: 'article' }, used: used,
+                      scenes: ['coffee beans in a sack', 'barista pouring milk', 'cup of coffee on a terrace'])
+```
+
+A row of the list is a Hash with `page`, `look`, `author` and `about`, or only the address of a page. Among photos that are as
+good as each other the choice goes by the ident of the task: the same task gets the same photo, another one mostly another.
+
+### The sight
+
+Tags lie: a *suspension arm* may be a suspension bridge. One line lets a small open model
+([SigLIP](https://huggingface.co/Xenova/siglip-base-patch16-224), Apache 2.0) look at the small copies of the photos and
+compare them with your words, on your own processor; nothing is sent anywhere:
+
+```ruby
+PhotoFinder.sight = true
+```
+
+It is off by default, and then nothing of it is installed, fetched or loaded. When it is on, the gems `onnxruntime` and
+`tokenizers` and the model, 213 MB, come by themselves at the first need, into `config.models` (`~/.cache/photo_finder`); till
+they are there the search goes on by tags. In an application with Bundler, and in a Dockerfile, get them beforehand:
+
+```sh
+bundle exec photo_finder sight
+```
+
+It takes some 0.3 to 0.5 GB of memory and a part of a second for each picture. `about['sure']` tells whether the picture itself
+shows the thing, `about['sight']` how near it is. An object of your own with `picture(bytes)` and `words(text)`, both giving a unit
+vector, may take its place: `PhotoFinder.sight = MySight.new`.
 
 ### When the banks have no room
 
@@ -122,6 +160,7 @@ begins from nothing by itself. All settings: [configuration.rb](lib/photo_finder
 
 ```sh
 photo_finder find tasks --out photos    # every *.yml of the folder; what was found before stays
+photo_finder find --see coffee --count 15 --used used.jsonl
 photo_finder another photos/shoes.jpg   # another one instead of it
 photo_finder banks                      # which banks are on and which keys they need
 photo_finder find --help

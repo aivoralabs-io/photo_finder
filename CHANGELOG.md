@@ -3,6 +3,21 @@
 The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 0.3.0 - unreleased
+
+- Old pictures — scans, prints, black and white photos, those made before 1990 — lose to any photo of today, unless the task
+  asks for old ones (`old`, `vintage`…, `kind: history`). That a photo has no colour is seen by its small copy.
+- No two photos alike: besides the page, by their look (a perceptual hash) and by the series of one author. `used:` and
+  `--used FILE` carry the list from run to run, for a site or for many. It takes the place of `taken:`.
+- The sight, off by default: `PhotoFinder.sight = true` or `--sight` lets a small open model look at the pictures on this
+  computer. What does not show the thing falls out, two pictures of one idea are not taken twice; `about['sure']` and
+  `about['sight']` tell how sure it was. Its gems and its model come only when it is wanted: `photo_finder sight`.
+- `PhotoFinder.find_many` and `--count`: so many different photos of one thing, or one of each scene.
+- Of photos as good as each other the choice goes by the ident of the task, not by the order of the bank: the same one for the
+  same task, another one for another.
+- Pixabay is asked for 200 photos at once instead of 60, for the same one request.
+- A single 403 is no more taken for a wrong key: the bank rests a minute and is asked again.
+
 ## 0.2.0 - 2026-12-25
 
 The first version on RubyGems.org.

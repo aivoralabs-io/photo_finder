@@ -13,7 +13,9 @@ module PhotoFinder
         photo_finder find --see "cup of coffee" --out photos
         photo_finder find tasks/cup.yml --out photos
         photo_finder find tasks --out photos
+        photo_finder find --see coffee --count 15 --out photos    different photos of one thing
         photo_finder another photos/cup.jpg    another photo instead of this one
+        photo_finder sight                     fetches all that --sight needs, 213 MB, and tries it
         photo_finder banks                     which banks are on, and which keys they need
 
       photo_finder find --help tells of the options.
@@ -34,6 +36,7 @@ module PhotoFinder
       when 'find' then find(args)
       when 'another' then another(args)
       when 'banks' then banks(args)
+      when 'sight' then sight
       when '--version', '-v' then say(VERSION)
       when nil, 'help', '--help', '-h' then say(HELP)
       else wrong("no command #{command}")
@@ -69,10 +72,20 @@ module PhotoFinder
       return find_all(from, told) if from && File.directory?(from)
 
       task = Task.read(from || told[:words])
-      result = PhotoFinder.find(task, patience: told[:wait]) { waits(task.ident, _1) }
+      return find_many(task, told) if told[:count]
+
+      result = PhotoFinder.find(task, patience: told[:wait], used: used(told)) { waits(task.ident, _1) }
       line(result.ident, result.write(told[:out]), result)
       0
     end
+
+    def find_many(task, told)
+      results = PhotoFinder.find_many(task, count: told[:count], patience: told[:wait], used: used(told))
+      results.each { line(_1.ident, _1.write(told[:out]), _1) }
+      results.any?(&:placeholder?) ? 1 : 0
+    end
+
+    def used(told) = (Used::Log.new(told[:used]) if told[:used])
 
     def waits(ident, seconds) = @err.puts("#{ident}: waits for the limits of the banks, #{seconds} s")
 
@@ -102,6 +115,24 @@ module PhotoFinder
       0
     end
 
+    # What the sight needs, all in one go: the gems, into the bundle when there is one, and the model.
+    def sight
+      require_relative 'sight'
+      if ENV.key?('BUNDLE_GEMFILE') && Sight::GEMS.keys.any? { !Gem.loaded_specs.key?(_1) }
+        added = Sight::GEMS.all? { |name, version| system('bundle', 'add', name, '--version', "~> #{version}") }
+        return wrong('the gems were not added to the bundle') unless added
+
+        # this process began without them
+        return system('bundle', 'exec', 'photo_finder', 'sight') ? 0 : 1
+      end
+      eyes = Sight.prepare!
+      near = Sight.near(eyes.words('a red apple'), eyes.words('an apple'))
+      far = Sight.near(eyes.words('a red apple'), eyes.words('a railway station at night'))
+      raise Error, 'the model does not tell one thing from another' unless near > far
+
+      say("the sight is ready: #{Sight.folder}")
+    end
+
     def another?(path)
       result = PhotoFinder.another(path)
       if result.placeholder?
@@ -126,6 +157,9 @@ module PhotoFinder
         all.on('--exclude WORDS', Array, 'words no photo may have in its title or tags') { told[:exclude] = _1 }
         all.on('--threads NUMBER', Integer, 'tasks at once (4)') { told[:threads] = _1 }
         all.on('--wait SECONDS', Integer, 'how long to wait for the limits of the banks (180)') { told[:wait] = _1 }
+        all.on('--count NUMBER', Integer, 'so many different photos of one task') { told[:count] = _1 }
+        all.on('--used FILE', 'a list of the photos used: none like them comes, the new ones are added') { told[:used] = _1 }
+        all.on('--sight', 'look at the pictures too; needs photo_finder sight once') { told[:sight] = true }
         all.on('--again', 'look again for what got a gradient before') { told[:again] = true }
         all.on('--verbose', 'tell what each bank answered') { told[:verbose] = true }
         all.on('-h', '--help') { told[:help] = true }
@@ -137,8 +171,16 @@ module PhotoFinder
       config.folder ||= self.class.folder
       config.keys = EnvFile.read(told[:env], Banks.names).merge(config.keys) if told[:env]
       config.banks = without(told[:without], config.banks) if told[:without]
+      look! if told[:sight]
       config.exclude += told[:exclude] if told[:exclude]
       config.logger.level = Logger::INFO if told[:verbose]
+    end
+
+    # The command waits for it: there is nothing else to do meanwhile.
+    def look!
+      require_relative 'sight'
+      Sight.prepare!
+      PhotoFinder.config.sight = true
     end
 
     def without(names, banks)
@@ -151,7 +193,8 @@ module PhotoFinder
     def find_all(folder, told)
       lock = Mutex.new
       began = PhotoFinder.now
-      done = Batch.new(folder, out: told[:out], threads: told[:threads], again: told[:again], patience: told[:wait]) do |one|
+      done = Batch.new(folder, out: told[:out], threads: told[:threads], again: told[:again], patience: told[:wait],
+                               used: used(told)) do |one|
         lock.synchronize { tell(one) }
       end.call
       failed = done.count(&:error)

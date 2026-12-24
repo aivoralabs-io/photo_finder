@@ -1,20 +1,21 @@
 # frozen_string_literal: true
 
 module PhotoFinder
-  # Every task of a folder (its *.yml, those of the folders inside too), a few at once. No two tasks get one photo. What was found
-  # before stays; a gradient is tried again when a bank was down or off then, or with again: true. What found only the limits
-  # of the banks in its way waits for the room, for patience seconds in all.
+  # Every task of a folder (its *.yml, those of the folders inside too), a few at once. No two get one photo, nor two alike.
+  # What was found before stays; a gradient is tried again when a bank was down or off then, or with again: true. What found
+  # only the limits of the banks in its way waits for the room, for patience seconds in all.
   class Batch
     # wait: the seconds this task waits before it is tried again; it comes once more then
     Done = Struct.new(:ident, :path, :result, :error, :wait, keyword_init: true)
     PATIENCE = 180
 
-    def initialize(folder, out:, threads: 4, again: false, patience: PATIENCE, &told)
+    def initialize(folder, out:, threads: 4, again: false, patience: PATIENCE, used: nil, &told)
       @folder = File.expand_path(folder)
       @out = File.expand_path(out)
       @threads = threads.clamp(1, 16)
       @again = again
       @patience = patience
+      @used = Used.of(used)
       @told = told
       raise TaskError, "no such folder: #{folder}" unless File.directory?(@folder)
       raise TaskError, 'the photos need another folder than the tasks' if "#{@out}/".start_with?("#{@folder}/")
@@ -22,7 +23,7 @@ module PhotoFinder
 
     def call
       tasks = Dir[File.join(@folder, '**', '*.yml')].map { [_1.delete_prefix("#{@folder}/").delete_suffix('.yml'), _1] }
-      @taken = Taken.new(tasks.filter_map { |ident, _| about(ident)&.fetch('page', nil) })
+      tasks.filter_map { about(_1.first) }.each { @used.add!(_1) }
       tasks = tasks.reject { |ident, _| ready?(ident) }
       @ends = PhotoFinder.now + @patience
       done = []
@@ -56,7 +57,7 @@ module PhotoFinder
     end
 
     def find(ident, path)
-      finder = Finder.new(Task.read(path, ident: ident), taken: @taken)
+      finder = Finder.new(Task.read(path, ident: ident), used: @used)
       result = finder.call(patience: @ends - PhotoFinder.now)
       return Done.new(ident: ident, wait: finder.wait) unless result
 

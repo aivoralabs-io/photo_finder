@@ -17,6 +17,38 @@ module Pictures
       "\xFF\xDA".b + [8, 1, 1, 0, 0, 63, 0].pack('nC6') + ('dots' * 50) + "\xFF\xD9".b
   end
 
+  # A real JPEG of squares of 8 dots; the block gives [light, blue, red] of each, 0 to 255, 128 — no colour.
+  def painted(across = 40, down = 26)
+    before = [0, 0, 0]
+    bits = Array.new(across * down) do |i|
+      yield(i % across, i / across).each_with_index.map do |value, part|
+        step = value - 128 - before[part]
+        before[part] = value - 128
+        size = step.abs.bit_length
+        told = step.negative? ? step + (1 << size) - 1 : step
+        "#{size.to_s(2).rjust(4, '0')}#{told.to_s(2).rjust(size, '0') if size.positive?}00"
+      end
+    end.join
+    dots = [bits.ljust((bits.size + 7) / 8 * 8, '1')].pack('B*').gsub("\xFF".b, "\xFF\0".b)
+    piece = ->(mark, data) { [0xFF, mark, data.bytesize + 2].pack('CCn') + data }
+    parts = [1, 2, 3]
+    "\xFF\xD8".b + piece.call(0xDB, ([0] + ([8] * 64)).pack('C*')) +
+      piece.call(0xC0, [8, down * 8, across * 8, 3, *parts.flat_map { [_1, 0x11, 0] }].pack('CnnC*')) +
+      piece.call(0xC4, ([0, 0, 0, 0, 12] + ([0] * 12) + (0..11).to_a).pack('C*')) +
+      piece.call(0xC4, ([0x10, 0, 1] + ([0] * 15)).pack('C*')) +
+      piece.call(0xDA, [3, *parts.flat_map { [_1, 0] }, 0, 63, 0].pack('C*')) + dots + "\xFF\xD9".b
+  end
+
+  # A picture of its own for every seed, in colour or not.
+  def scene(seed, grey: false)
+    any = Random.new(seed)
+    light = Array.new(5) { Array.new(5) { any.rand(20..235) } }
+    painted { |x, y| [light[y / 6][x / 8], *(grey ? [128, 128] : [90 + (x * 2), 160 - (y * 2)])] }
+  end
+
+  # The small copy of a photo of Pixabay.
+  def small(name, body) = stub_request(:get, "https://pixabay.com/get/#{name}_340.jpg").to_return(body: body)
+
   def answers(address, body, **) = stub_request(:get, address).to_return(body: body.to_json, **)
 
   # An answer of Pixabay: name => tags.
@@ -35,6 +67,8 @@ module Pictures
   def keys(**told) = PhotoFinder.config.keys = told.transform_keys(&:to_s)
 end
 
+RSpec::Matchers.define_negated_matcher :not_eq, :eq
+
 RSpec.configure do |config|
   config.include Pictures
   config.disable_monkey_patching!
@@ -50,6 +84,7 @@ RSpec.configure do |config|
       told.repeats = []
       told.resolver = ->(_host) { ['93.184.215.14'] }
     end
+    WebMock.stub_request(:get, /_340\.jpg/).to_return(status: 404)
     Dir.mktmpdir do |folder|
       @folder = folder
       example.run

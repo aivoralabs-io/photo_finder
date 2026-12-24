@@ -20,10 +20,14 @@ module PhotoFinder
     # pause: seconds between two downloads from one host; repeats: seconds before each repeat of one refused as too many
     # check: a block given the bytes and the extension of a file; false — the next candidate is taken
     # user_agent: how the application calls itself to the banks: 'my-app/1.0 (+https://…)'; nil — the name and the page of the gem
+    # sight: true — the pictures are looked at too, by a small model on this computer, see Sight; an object of your own may
+    #   be given instead. false — by the words of the banks only; not set — true when PHOTO_FINDER_SIGHT=1
+    # models: the folder of the model; glances: so many pictures are looked at for one task
     # wrap_thread: a block called around the work of each thread of the gem
     # resolver: a block given the name of a host, its addresses; nil — those of the system
     attr_accessor :keys, :key_store, :folder, :banks, :library, :exclude, :within, :limits, :max_bytes, :download_timeout, :pause,
-                  :repeats, :logger, :check, :wrap_thread, :resolver, :user_agent
+                  :repeats, :logger, :check, :wrap_thread, :resolver, :user_agent, :sight, :models,
+                  :glances
     attr_writer :store
 
     def initialize
@@ -36,12 +40,23 @@ module PhotoFinder
       @download_timeout = 30
       @pause = 0.2
       @repeats = [2, 5]
+      @glances = 20
+      @models = File.join(ENV.fetch('XDG_CACHE_HOME') { File.join(Dir.home, '.cache') }, 'photo_finder')
       @logger = Logger.new($stderr, level: Logger::WARN)
       @lock = Mutex.new
     end
 
     def store
       @store || @lock.synchronize { @store ||= folder ? Store::Files.new(folder) : Store::Memory.new }
+    end
+
+    # The sight, when it is on and ready.
+    def eyes
+      wanted = sight.nil? ? ENV['PHOTO_FINDER_SIGHT'] == '1' : sight
+      return unless wanted
+
+      require_relative 'sight'
+      wanted == true ? Sight.ready : wanted
     end
 
     # The value of a key, or nil. A store of keys that fails is no reason to stop: the environment is asked.

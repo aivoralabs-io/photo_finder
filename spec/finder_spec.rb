@@ -8,7 +8,7 @@ RSpec.describe PhotoFinder::Finder do
     answers(commons, {})
   end
 
-  def find(see = 'cup of coffee', **) = PhotoFinder.find({ see: see, ** })
+  def find(see = 'cup of coffee', patience: 0, **) = PhotoFinder.find({ see: see, ** }, patience: patience)
 
   def commons_page(title)
     info = { url: 'https://upload.wikimedia.org/1.jpg', width: 3000, height: 2000, descriptionurl: 'https://commons.wikimedia.org/1', extmetadata: { LicenseShortName: { value: 'CC0' } } }
@@ -59,7 +59,8 @@ RSpec.describe PhotoFinder::Finder do
 
     expect(find.about['page']).to eq('https://pixabay.com/photos/good/')
     file('good', '', status: 404)
-    expect(find.about).to include('placeholder' => true, 'reason' => %r{broken/: a broken file.*small/: a file of 640x420, too small.*page/: not a picture.*gone/: pixabay\.com: 404.*inside/: a private address})
+    reason = %r{broken/: a broken file|small/: a file of 640x420, too small|page/: not a picture|gone/: pixabay\.com: 404|inside/: a private address|tall/: a file of 1100x1300, of another shape|good/: pixabay\.com: 404}
+    expect(find.about).to include('placeholder' => true, 'reason' => /\A\S+(#{reason}; \S+){4}#{reason}\z/)
   end
 
   it 'lets the application look at a file' do
@@ -124,6 +125,16 @@ RSpec.describe PhotoFinder::Finder do
     expect(find.about['bank']).to eq('wikimedia')
     expect(PhotoFinder.now - began).to be < 1.5
     expect(PhotoFinder::Rests.rest(:pixabay)).to include('why' => 'slow')
+  end
+
+  it 'takes a bank out for an hour only when it refuses again' do
+    stub_request(:get, pixabay).to_return(status: 403)
+    find
+    expect(PhotoFinder::Rests.rest(:pixabay)['till']).to be_within(5).of(Time.now.to_i + 60)
+
+    PhotoFinder::Rests.forget!(:pixabay)
+    find('green cup')
+    expect(PhotoFinder::Rests.rest(:pixabay)['till']).to be_within(5).of(Time.now.to_i + 3600)
   end
 
   describe 'the limits' do
@@ -192,6 +203,99 @@ RSpec.describe PhotoFinder::Finder do
     end
   end
 
+  describe 'old pictures' do
+    def two(first, second)
+      answers(pixabay, hits(first: first, second: second))
+      %w[first second].each { file(_1) }
+    end
+
+    it 'takes one only when there is nothing of today' do
+      two('shop, interior, sepia', 'shop, interior')
+      expect(find('shop interior').about['page']).to end_with('/second/')
+
+      answers(pixabay, hits(first: 'shop, interior, 1912, shelf, counter, window, clerk, street'))
+      PhotoFinder.config.store = PhotoFinder::Store::Memory.new
+      expect(find('shop interior').about['page']).to end_with('/first/')
+    end
+
+    it 'takes any when the task asks for old ones' do
+      two('shop, interior, sepia, wood, shelf, counter, door, street', 'shop, interior')
+
+      expect(find('vintage shop interior').about['page']).to end_with('/first/')
+      expect(find('shop interior', kind: 'history').about['score']).to be > 0.9
+    end
+
+    it 'sees by the small copy that there is no colour, and does not ask for the file' do
+      two('shop, interior', 'shop, interior')
+      small('first', scene(1, grey: true))
+      small('second', scene(2))
+
+      expect(find('shop interior').about['page']).to end_with('/second/')
+      expect(WebMock).not_to have_requested(:get, 'https://pixabay.com/get/first.jpg')
+    end
+
+    it 'waits for the first two banks rather than takes an old one of the spare bank' do
+      keys(PIXABAY_API_KEY: 'pixa-secret', OPENVERSE_CLIENT_ID: 'id', OPENVERSE_CLIENT_SECRET: 'secret')
+      PhotoFinder.config.limits = { pixabay: [[1, 2]], openverse: [[1, 86_400]] }
+      %i[pixabay openverse].each { PhotoFinder::Rests.full(_1, PhotoFinder.config.limits[_1]) }
+      page = commons_page('Shop interior')
+      page[:query][:pages]['1'][:imageinfo][0][:extmetadata][:DateTimeOriginal] = { value: '1905' }
+      answers(commons, page)
+      commons_file
+      two('shop, interior', 'shop, interior')
+
+      expect(find('shop interior').about['bank']).to eq('wikimedia')
+      expect(find('shop interior', patience: 9).about['bank']).to eq('pixabay')
+    end
+  end
+
+  describe 'photos unlike each other' do
+    before do
+      tags = 'coffee, cup, table, morning, milk, spoon, saucer, drink'
+      answers(pixabay, hits(heart: "#{tags}, heartbeat, pulse, medicine", pulse: "#{tags}, heartbeat, pulse, medicine, doctor", garden: "#{tags}, garden, flower, summer",
+                            book: "#{tags}, book, glasses, sofa", copy: "#{tags}, beach, sea, sand"))
+      { heart: 1, pulse: 2, garden: 3, book: 4, copy: 4 }.each do |name, seed|
+        file(name)
+        small(name, scene(seed))
+      end
+    end
+
+    it 'gives as many as told, first those of other ideas, and never two that look alike' do
+      results = PhotoFinder.find_many(see: 'cup of coffee', count: 5, out: folder)
+      names = results.map { _1.about['page'].to_s[%r{(\w+)/\z}, 1] }
+
+      expect(results.map(&:ident)).to eq(%w[cup-of-coffee-01 cup-of-coffee-02 cup-of-coffee-03 cup-of-coffee-04 cup-of-coffee-05])
+      expect(names.last).to be_nil
+      expect(names[0..3] - %w[book copy]).to match_array(%w[heart pulse garden])
+      expect(names.first(3) & %w[heart pulse]).to have_attributes(size: 1)
+      expect(Dir.children(folder).size).to eq(10)
+    end
+
+    it 'finds one of each scene' do
+      results = PhotoFinder.find_many({ see: 'coffee', ident: 'article' }, scenes: ['cup of coffee in a garden', { see: 'cup of tea', neighbours: ['cup of coffee with a book'] }])
+
+      expect(results.map(&:ident)).to eq(%w[article-01 article-02])
+      expect(results.map(&:placeholder?)).to eq([false, false])
+      expect { PhotoFinder.find_many(see: 'coffee') }.to raise_error(PhotoFinder::TaskError, /how many/)
+    end
+
+    it 'gives the same photo to the same task and not one photo to all' do
+      found = ->(ident) { PhotoFinder.find({ see: 'cup of coffee', ident: ident }).about['page'] }
+
+      expect(Array.new(3) { found.call('one') }.uniq.size).to eq(1)
+      expect(Array.new(8) { found.call("place-#{_1}") }.uniq.size).to be > 1
+    end
+
+    it 'keeps to a list of those used' do
+      list = []
+      pages = Array.new(4) { PhotoFinder.find({ see: 'cup of coffee' }, used: list).about['page'] }
+
+      expect(pages.uniq.size).to eq(4)
+      expect(list.map { _1['page'] }).to eq(pages)
+      expect(list.first).to include('look' => /\A\h+\z/, 'author' => String)
+    end
+  end
+
   it 'keeps within the limit of a bank' do
     PhotoFinder.config.limits = { pixabay: [[3, 86_400]] }
     answers(pixabay, hits(one: 'river'))
@@ -242,9 +346,9 @@ RSpec.describe PhotoFinder::Finder do
   it 'gives no photo twice in one run' do
     answers(pixabay, hits(one: 'coffee, cup', two: 'coffee, cup'))
     %w[one two].each { file(_1) }
-    taken = PhotoFinder::Taken.new
+    used = PhotoFinder::Used.new
 
-    expect(Array.new(3) { PhotoFinder.find({ see: 'cup of coffee' }, taken: taken).about['page'] }).to eq(['https://pixabay.com/photos/one/', 'https://pixabay.com/photos/two/', nil])
+    expect(Array.new(3) { PhotoFinder.find({ see: 'cup of coffee' }, used: used).about['page'] }).to contain_exactly('https://pixabay.com/photos/one/', 'https://pixabay.com/photos/two/', nil)
   end
 
   it 'tries the spares of the search before without a new one' do
@@ -253,7 +357,7 @@ RSpec.describe PhotoFinder::Finder do
     first = find
     second = PhotoFinder.find({ see: 'cup of coffee', avoid: [first.about['page']] }, spares: first.spares)
 
-    expect(second.about['page']).to eq('https://pixabay.com/photos/two/')
+    expect(second.about['page']).to start_with('https://pixabay.com/photos/').and(not_eq(first.about['page']))
     expect(WebMock).to have_requested(:get, pixabay).once
   end
 
@@ -269,11 +373,14 @@ RSpec.describe PhotoFinder::Finder do
     answers(pixabay, hits(one: 'coffee, cup', two: 'coffee, cup'))
     %w[one two].each { file(_1) }
     path = PhotoFinder.find({ see: 'cup of coffee', ident: 'hall/cup' }).write(folder)
-    pages = [path, path.sub('.jpg', '.yml')].map { |one| PhotoFinder.another(one).about['page'] }
+    first = YAML.safe_load_file(File.join(folder, 'hall/cup.yml'))['page']
+    second, third = [path, path.sub('.jpg', '.yml')].map { |one| PhotoFinder.another(one).about['page'] }
 
-    expect(pages).to eq(['https://pixabay.com/photos/two/', nil])
-    expect(YAML.safe_load_file(File.join(folder, 'hall/cup.yml'))).to include('file' => 'cup.jpg', 'page' => 'https://pixabay.com/photos/two/')
-    expect(PhotoFinder.another(find).about['page']).to eq('https://pixabay.com/photos/two/')
+    expect([first, second]).to match_array(%w[one two].map { "https://pixabay.com/photos/#{_1}/" })
+    expect(third).to be_nil
+    expect(YAML.safe_load_file(File.join(folder, 'hall/cup.yml'))).to include('file' => 'cup.jpg', 'page' => second)
+    found = find
+    expect([first, second] - [found.about['page']]).to eq([PhotoFinder.another(found).about['page']])
     expect { PhotoFinder.another(File.join(folder, 'none.jpg')) }.to raise_error(PhotoFinder::Error, /ENOENT/)
   end
 

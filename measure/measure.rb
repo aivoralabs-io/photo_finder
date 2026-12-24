@@ -21,6 +21,7 @@ PhotoFinder.configure do |config|
   config.logger = nil
   config.banks &= answers.keys
   config.keys = PhotoFinder::Banks.names.to_h { [_1, 'recorded'] }
+  config.models = ENV['MODELS'] if ENV['MODELS']
 end
 PhotoFinder.banks.each do |bank|
   # the limits are kept as with a real bank, so the load is spread in the same way
@@ -35,23 +36,41 @@ PhotoFinder.banks.each do |bank|
   end
 end
 
+# The small copies are fetched once; the file itself is only said to be of the size the bank told.
+SMALL = File.join(folder, 'small')
+FileUtils.mkdir_p(SMALL)
+SMALLER = answers.values.flat_map(&:values).flatten.to_h { |row| [row['page'], row['thumb']] }
+SIZES = answers.values.flat_map(&:values).flatten.to_h { |row| [row['page'], row.values_at('width', 'height')] }
+PhotoFinder::Finder::Hosts.prepend(Module.new do
+  def download(url)
+    return head(*SIZES[url]) if SIZES.key?(url)
+
+    path = File.join(SMALL, Digest::SHA256.hexdigest(url))
+    File.binwrite(path, super) unless File.exist?(path)
+    File.binread(path)
+  end
+
+  def head(width, height)
+    "\xFF\xD8\xFF\xC0".b + [11, 8, height, width, 1, 1, 0x11,
+                            0].pack('nCnnC4') + "\xFF\xDA".b + [8, 1, 1, 0, 0, 63, 0].pack('nC6') +
+      "\xFF\xD9".b
+  end
+end)
+
 name = File.basename(tasks_path, '.yml')
 out = File.join(__dir__, 'out')
 FileUtils.mkdir_p(out)
 before = File.exist?(File.join(out, "#{name}.json")) ? JSON.parse(File.read(File.join(out, "#{name}.json"))) : {}
-taken = PhotoFinder::Taken.new
+used = PhotoFinder::Used.new
+began = PhotoFinder.now
 rows = YAML.load_file(tasks_path).map do |ident, told|
-  task = PhotoFinder::Task.new(told.merge('ident' => ident))
-  begin
-    photos = PhotoFinder::Finder.new(task, taken: taken).candidates(6)
-  rescue PhotoFinder::Busy => e
-    sleep(e.wait || raise)
-    retry
-  end
-  taken.take!(photos.first.name) if photos.any?
-  verdict = photos.empty? ? 'gradient' : verdicts.dig(ident, photos.first.page) || 'unseen'
-  [ident, task, photos, verdict]
+  result = PhotoFinder.find(told.merge('ident' => ident), used: used, patience: 3600)
+  photos = result.placeholder? ? [] : [result.about.merge('thumb' => nil), *result.spares].map { PhotoFinder::Photo.of(_1) }
+  photos.first&.thumb = SMALLER[photos.first.page]
+  [ident, PhotoFinder::Task.new(told.merge('ident' => ident)), photos,
+   photos.empty? ? 'gradient' : verdicts.dig(ident, photos.first.page) || 'unseen']
 end
+puts("seconds: #{(PhotoFinder.now - began).round}")
 
 rows.each do |ident, _, photos, verdict|
   first = photos.first

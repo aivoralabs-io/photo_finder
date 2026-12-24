@@ -38,9 +38,12 @@ module PhotoFinder
         photo(url: file, thumb: small && file.sub("/#{WIDTH}px-", '/330px-'),
               width: (small && info['thumbwidth']) || info['width'],
               height: (small && info['thumbheight']) || info['height'], author: meta['Artist'], licence: allowed(meta),
-              page: info['descriptionurl'],
+              page: info['descriptionurl'], year: year(meta['DateTimeOriginal']),
               about: text(page['title'].to_s.delete_prefix('File:').tr('_', ' '), meta['ImageDescription'], meta['Categories']))
       end
+
+      # A camera whose clock was never set says the first day of 1970 or 1980.
+      def year(told) = told.to_s.sub(/\A19[78]0-01-01/, '')[/\b1[4-9]\d\d|\b20\d\d/]&.to_i
 
       def allowed(meta)
         name = meta['LicenseShortName'].to_s.downcase

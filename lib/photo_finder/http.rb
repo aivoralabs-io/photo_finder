@@ -59,21 +59,23 @@ module PhotoFinder
     module_function
 
     # form: the fields of a POST; else a GET.
-    def request(url, headers: {}, form: nil, max_bytes: 5 * 1024 * 1024, within: OPEN + READ)
+    def request(url, headers: {}, form: nil, max_bytes: 5 * 1024 * 1024, within: OPEN + READ, into: nil)
       uri = parse(url)
       Timeout.timeout(within, Net::ReadTimeout) do
-        exchange(uri, addresses(uri.hostname), message(uri, headers, form), max_bytes)
+        exchange(uri, addresses(uri.hostname), message(uri, headers, form), max_bytes, into)
       end
     end
 
     # By redirects too; the headers given are for the first host only: a key may be there.
-    def follow(url, headers: {}, max_bytes: 5 * 1024 * 1024, within: OPEN + READ, redirects: REDIRECTS)
+    # into: a file the body goes to, when it is a success.
+    def follow(url, headers: {}, max_bytes: 5 * 1024 * 1024, within: OPEN + READ, redirects: REDIRECTS, into: nil)
       first = parse(url).hostname
       ends = PhotoFinder.now + within
       loop do
         raise Net::ReadTimeout if (left = ends - PhotoFinder.now) <= 0
 
-        response = request(url, headers: parse(url).hostname == first ? headers : {}, max_bytes: max_bytes, within: left)
+        response = request(url, headers: parse(url).hostname == first ? headers : {}, max_bytes: max_bytes, within: left,
+                                into: into)
         target = response.headers['location'] if response.status.between?(300, 399)
         return response unless target
         raise Error, 'too many redirects' if (redirects -= 1).negative?
@@ -141,18 +143,21 @@ module PhotoFinder
       message
     end
 
-    def exchange(uri, addresses, message, max_bytes)
+    def exchange(uri, addresses, message, max_bytes, into)
       http = connect(uri, addresses)
       limit!(http, max_bytes)
       answer = nil
       body = String.new(encoding: Encoding::BINARY)
       truncated = false
+      read = 0
       catch(:enough) do
         http.request(message) do |response|
           answer = response
+          sink = into && response.is_a?(Net::HTTPSuccess) ? into : body
           response.read_body do |chunk|
-            room = max_bytes - body.bytesize
-            body << chunk.b.byteslice(0, room)
+            room = max_bytes - read
+            sink << chunk.b.byteslice(0, room)
+            read += chunk.bytesize
             next unless chunk.bytesize > room
 
             truncated = true

@@ -144,6 +144,9 @@ module PhotoFinder
       when 200..299 then response.body.force_encoding(Encoding::UTF_8).scrub
       when 429, 500..599 then busy!(response.status, response.retry_after)
       when 401, 403
+        # one 403 of a guard before the bank says nothing of the key
+        busy!(403, least: Rests::SLOW) if response.status == 403 && Rests.first!(key, 403)
+
         Rests.rest!(key, Rests::REFUSED, "#{response.status}, refused")
         raise Busy, "#{key}: #{response.status}, refused#{': is its key right?' if env.any?}"
       else raise Error, "#{key}: #{response.status}"

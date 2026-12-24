@@ -78,6 +78,9 @@ module PhotoFinder
     # Its key was changed: a refusal of the one before says nothing of it.
     def forget!(key) = store { _1.delete("#{PREFIX}:#{key}:rest") }
 
+    # Whether it happens for the first time in a while.
+    def first!(key, what) = store { _1.increment("#{PREFIX}:#{key}:#{what}", 1, expires_in: BUSY * 2) }.to_i <= 1
+
     def told!(key, what)
       store { _1.write("#{PREFIX}:#{key}:last", "#{Time.now.utc.strftime('%F %T')} UTC: #{what}", expires_in: 30 * LONGEST) }
     end
