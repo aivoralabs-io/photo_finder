@@ -62,9 +62,11 @@ out = File.join(__dir__, 'out')
 FileUtils.mkdir_p(out)
 before = File.exist?(File.join(out, "#{name}.json")) ? JSON.parse(File.read(File.join(out, "#{name}.json"))) : {}
 used = PhotoFinder::Used.new
+SURE = {}
 began = PhotoFinder.now
 rows = YAML.load_file(tasks_path).map do |ident, told|
   result = PhotoFinder.find(told.merge('ident' => ident), used: used, patience: 3600)
+  SURE[ident] = result.about['sure']
   photos = result.placeholder? ? [] : [result.about.merge('thumb' => nil), *result.spares].map { PhotoFinder::Photo.of(_1) }
   photos.first&.thumb = SMALLER[photos.first.page]
   [ident, PhotoFinder::Task.new(told.merge('ident' => ident)), photos,
@@ -74,6 +76,7 @@ puts("seconds: #{(PhotoFinder.now - began).round}")
 
 rows.each do |ident, _, photos, verdict|
   first = photos.first
+  verdict += '?' if SURE[ident] == false && PhotoFinder.config.eyes
   changed = before.key?(ident) && before[ident] != first&.page ? '*' : ' '
   puts("#{changed} #{verdict.ljust(8)} #{ident.ljust(22)} #{first ? "#{first.score} #{first.bank} #{first.page}" : '-'}")
 end
