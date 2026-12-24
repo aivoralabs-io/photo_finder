@@ -1,0 +1,80 @@
+# frozen_string_literal: true
+
+require 'digest'
+require 'json'
+require 'yaml'
+require_relative 'photo_finder/version'
+
+# Finds a free photo of a thing: a task in, the raw file of a picture out, always. See PhotoFinder::Finder.
+#
+#   PhotoFinder.find(see: 'cup of coffee')                          # => PhotoFinder::Result
+#   PhotoFinder.find({ see: 'cup of coffee' }, out: 'photos')       # and writes photos/<ident>.jpg with photos/<ident>.yml
+#   PhotoFinder.find('tasks/cup.yml', out: 'photos')
+module PhotoFinder
+  class Error < StandardError; end
+
+  # The task says what cannot be done: an unknown word, nothing to look for.
+  class TaskError < Error; end
+
+  # A bank or a host does not answer now: the same request may do later.
+  class Busy < Error; end
+
+  @lock = Mutex.new
+
+  class << self
+    # The settings: PhotoFinder.configure { |config| config.exclude = %w[...] }
+    def config = @config || @lock.synchronize { @config ||= Configuration.new }
+
+    def configure
+      yield config
+      config
+    end
+
+    # Back to the settings of the start.
+    def reset! = @lock.synchronize { @config = nil }
+
+    # task: a Hash, a path of a YAML file, or the words given by name. taken: what the other tasks of the same run have.
+    # spares: candidates of a search before, tried first.
+    def find(task = nil, out: nil, taken: Taken.new, spares: [], **words)
+      task = Task.read(task || words)
+      result = Finder.new(task, taken: taken).call(spares: spares)
+      result.write(out) if out
+      result
+    end
+
+    # The photos find would try, the best first, without a download: Photo with its score and, where the bank has one, a thumb.
+    # Raises Busy when there are none because the banks do not answer.
+    def candidates(task = nil, count: 9, taken: Taken.new, **words)
+      Finder.new(Task.read(task || words), taken: taken).candidates(count)
+    end
+
+    # Every task of a folder.
+    def find_all(folder, out:, **) = Batch.new(folder, out: out, **).call
+
+    # The banks in the order they are asked.
+    def banks = Banks.all
+
+    # What is known of each bank without asking it, no value of a key in it:
+    # { key: :pixabay, title: 'Pixabay', state: 'on' | 'no key' | 'off' | 'closed: …' | 'resting until … UTC, …', needs: names of
+    # the keys, missing: those it has not got, last: its last answer }
+    def states = banks.map(&:state)
+
+    def log(level, text) = config.logger&.public_send(level, "photo_finder: #{text}")
+
+    def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+  end
+end
+
+require_relative 'photo_finder/store'
+require_relative 'photo_finder/words'
+require_relative 'photo_finder/task'
+require_relative 'photo_finder/picture'
+require_relative 'photo_finder/gradient'
+require_relative 'photo_finder/http'
+require_relative 'photo_finder/rests'
+require_relative 'photo_finder/photo'
+require_relative 'photo_finder/banks'
+require_relative 'photo_finder/configuration'
+require_relative 'photo_finder/result'
+require_relative 'photo_finder/finder'
+require_relative 'photo_finder/batch'

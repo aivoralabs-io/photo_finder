@@ -1,0 +1,19 @@
+# Weekly update pull requests. The gem and the actions of its checks. Minor and patch versions come grouped in one pull
+# request per ecosystem; a major version comes alone, to be read with its changelog.
+version: 2
+updates:
+  - package-ecosystem: bundler
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Europe/Kyiv
+    groups:
+      gems-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+      timezone: Europe/Kyiv

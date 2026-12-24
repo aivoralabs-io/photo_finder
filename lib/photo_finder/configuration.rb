@@ -1,0 +1,64 @@
+# frozen_string_literal: true
+
+require 'logger'
+
+module PhotoFinder
+  # What the application sets; every setting has a value that works without it.
+  class Configuration
+    # keys: { 'PIXABAY_API_KEY' => '…' }, looked at first; then key_store; then the environment
+    # key_store: an object with read(name), write(name, value) and delete(name)
+    # store: the answers of the banks kept for a day and the rests of the banks: read(key), write(key, value, expires_in:),
+    #   increment(key, by, expires_in:), delete(key) — that is, Rails.cache will do
+    # folder: the folder of the store when none is given; nil — the memory of the process
+    # banks: the order in which the banks are asked, by their keys; those left out are off
+    # library: a block given the task; the pictures the application has already, tried before the banks:
+    #   [{ 'path' => '/…/cup.jpg', 'page' => 'https://…', 'about' => 'coffee, cup', 'author' => …, 'licence' => … }]
+    # exclude: words; a photo whose title or tags have one of them is refused
+    # within: seconds for the banks asked together
+    # limits: { pixabay: [[50, 60]] } — [[requests, seconds], …] instead of those the gem knows
+    # max_bytes: the largest file taken; download_timeout: seconds for one file
+    # pause: seconds between two downloads from one host; repeats: seconds before each repeat of one refused as too many
+    # check: a block given the bytes and the extension of a file; false — the next candidate is taken
+    # wrap_thread: a block called around the work of each thread of the gem
+    # resolver: a block given the name of a host, its addresses; nil — those of the system
+    attr_accessor :keys, :key_store, :folder, :banks, :library, :exclude, :within, :limits, :max_bytes, :download_timeout, :pause,
+                  :repeats, :logger, :check, :wrap_thread, :resolver
+    attr_writer :store
+
+    def initialize
+      @keys = {}
+      @banks = Banks::ORDER
+      @exclude = []
+      @within = 8
+      @limits = {}
+      @max_bytes = 40 * 1024 * 1024
+      @download_timeout = 30
+      @pause = 0.2
+      @repeats = [2, 5]
+      @logger = Logger.new($stderr, level: Logger::WARN)
+      @lock = Mutex.new
+    end
+
+    def store
+      @store || @lock.synchronize { @store ||= folder ? Store::Files.new(folder) : Store::Memory.new }
+    end
+
+    # The value of a key, or nil. A store of keys that fails is no reason to stop: the environment is asked.
+    def key(name)
+      [-> { keys[name] }, -> { stored(name) }, -> { ENV.fetch(name, nil) }].each do |place|
+        value = place.call.to_s.strip
+        return value unless value.empty?
+      end
+      nil
+    end
+
+    private
+
+    def stored(name)
+      key_store&.read(name)
+    rescue StandardError => e
+      PhotoFinder.log(:warn, "the store of keys: #{e.class}")
+      nil
+    end
+  end
+end

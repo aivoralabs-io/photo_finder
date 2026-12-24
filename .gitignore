@@ -1,0 +1,6 @@
+/Gemfile.lock
+/pkg/
+/coverage/
+/.bundle/
+/vendor/
+.DS_Store

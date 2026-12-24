@@ -1,0 +1,45 @@
+# frozen_string_literal: true
+
+module PhotoFinder
+  module Banks
+    # Many open collections by one search. The key is an application registered there; a token of it is good for some hours.
+    class Openverse < Bank
+      about title: 'Openverse', env: %w[OPENVERSE_CLIENT_ID OPENVERSE_CLIENT_SECRET], credit: :by_licence,
+            licence: 'the licence of each work', terms_url: 'https://docs.openverse.org/terms_of_service.html',
+            base_url: 'https://api.openverse.org/v1', register_url: 'https://api.openverse.org/v1/#tag/auth',
+            key_url: 'https://api.openverse.org/v1/#tag/auth', limits: [[100, 60], [10_000, 86_400]]
+      TOKENS = Mutex.new
+      FREE = %w[cc0 pdm].freeze
+
+      def found(words, task)
+        query = { q: words, license: task.credit? ? 'cc0,pdm,by,by-sa' : 'cc0,pdm', category: 'photograph', size: 'large',
+                  page_size: 20 }
+        query[:aspect_ratio] = task.shape unless task.shape == 'any'
+        json('/images/', query, headers: { 'Authorization' => "Bearer #{token}" }).fetch('results').map do |one|
+          licence = one['license'].to_s
+          licence = "cc-#{licence} #{one['license_version']}".strip unless FREE.include?(licence)
+          photo(url: https(one['url']), thumb: one['thumbnail'], width: one['width'], height: one['height'],
+                author: one['creator'], licence: licence,
+                page: one['foreign_landing_url'], about: text(one['title'], Array(one['tags']).map { _1['name'] }))
+        end
+      end
+
+      private
+
+      # The one there is, while it is good and the key is the same.
+      def token
+        TOKENS.synchronize do
+          pair = env.map { value(_1) }
+          return @token[:value] if @token && @token[:pair] == pair.hash && @token[:till] > Time.now
+
+          form = { grant_type: 'client_credentials', client_id: pair[0], client_secret: pair[1] }
+          data = json('/auth_tokens/token/', form: form)
+          @token = { value: data.fetch('access_token'), till: Time.now + data['expires_in'].to_i - 60, pair: pair.hash }
+          @token[:value]
+        end
+      end
+    end
+
+    register Openverse
+  end
+end
