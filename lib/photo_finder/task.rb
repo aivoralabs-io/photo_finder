@@ -14,8 +14,9 @@ module PhotoFinder
   #   kind: photo                     # or the subject that calls the banks of it: art | history | nature | space | silhouette
   #   credit: false                   # true — photos whose author must be named are let in
   #   colours: ['#7a5c3e']            # for the gradient, when nothing is found
+  #   convert: webp                   # the photo is converted too: webp, or { to: webp, width: 1600, quality: 82 }, see Convert
   class Task
-    KEYS = %w[ident see not neighbours context shape min_width min_height avoid kind credit colours].freeze
+    KEYS = %w[ident see not neighbours context shape min_width min_height avoid kind credit colours convert].freeze
     KINDS = %w[photo art history nature space silhouette].freeze
     # the least size of each shape
     SHAPES = { 'wide' => [1200, 600], 'tall' => [700, 900], 'square' => [800, 800], 'any' => [800, 600] }.freeze
@@ -38,7 +39,7 @@ module PhotoFinder
       raise TaskError, "#{from}: #{e.class}"
     end
 
-    attr_reader :ident, :see, :neighbours, :context, :avoid, :shape, :min_width, :min_height, :kind, :colours
+    attr_reader :ident, :see, :neighbours, :context, :avoid, :shape, :min_width, :min_height, :kind, :colours, :convert
 
     def initialize(told)
       told = told.transform_keys(&:to_s)
@@ -53,6 +54,7 @@ module PhotoFinder
       @shape = (told['shape'] || 'wide').to_s
       @kind = (told['kind'] || 'photo').to_s
       @credit = told['credit'] == true
+      @convert = Convert.told(told['convert'])
       @ident = (told['ident'] || see.downcase.gsub(/[^a-z0-9]+/, '-').gsub(/\A-|-\z/, '')[0, 80]).to_s
       check!
       sizes!(told)

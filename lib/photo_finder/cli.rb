@@ -14,6 +14,8 @@ module PhotoFinder
         photo_finder find tasks/cup.yml --out photos
         photo_finder find tasks --out photos
         photo_finder find --see coffee --count 15 --out photos    different photos of one thing
+        photo_finder find tasks --out photos --webp               a WebP beside each raw file
+        photo_finder convert photos --out webp --width 1600       smaller pictures of files there already
         photo_finder another photos/cup.jpg    another photo instead of this one
         photo_finder sight                     fetches all that --sight needs, 213 MB, and tries it
         photo_finder banks                     which banks are on, and which keys they need
@@ -35,6 +37,7 @@ module PhotoFinder
       case (command = args.shift)
       when 'find' then find(args)
       when 'another' then another(args)
+      when 'convert' then convert(args)
       when 'banks' then banks(args)
       when 'sight' then sight
       when '--version', '-v' then say(VERSION)
@@ -74,13 +77,14 @@ module PhotoFinder
       task = Task.read(from || told[:words])
       return find_many(task, told) if told[:count]
 
-      result = PhotoFinder.find(task, patience: told[:wait], used: used(told)) { waits(task.ident, _1) }
+      result = PhotoFinder.find(task, patience: told[:wait], used: used(told), convert: told[:convert]) { waits(task.ident, _1) }
       line(result.ident, result.write(told[:out]), result)
       0
     end
 
     def find_many(task, told)
-      results = PhotoFinder.find_many(task, count: told[:count], patience: told[:wait], used: used(told))
+      results = PhotoFinder.find_many(task, count: told[:count], patience: told[:wait], used: used(told),
+                                            convert: told[:convert])
       results.each { line(_1.ident, _1.write(told[:out]), _1) }
       results.any?(&:placeholder?) ? 1 : 0
     end
@@ -88,6 +92,54 @@ module PhotoFinder
     def used(told) = (Used::Log.new(told[:used]) if told[:used])
 
     def waits(ident, seconds) = @err.puts("#{ident}: waits for the limits of the banks, #{seconds} s")
+
+    def convert(args)
+      told = { convert: {}, out: nil, threads: Etc.nprocessors }
+      parser = OptionParser.new do |all|
+        all.banner = 'photo_finder convert <picture or folder> --out <folder> [options]'
+        all.on('--out FOLDER', 'where the pictures go; the raw files stay') { told[:out] = _1 }
+        all.on('--to FORMAT', Convert::TO, "#{Convert::TO.join(' | ')} (webp)") { told[:convert][:to] = _1 }
+        sizes(all, told)
+        all.on('--height PIXELS', Integer) { told[:convert][:height] = _1 }
+        all.on('--crop', 'cut to both sides') { told[:convert][:crop] = true }
+        all.on('--threads NUMBER', Integer, 'pictures at once (the cores)') { told[:threads] = _1 }
+        all.on('-h', '--help') { told[:help] = true }
+      end
+      parser.parse!(args)
+      return say(parser.help) if told[:help]
+      return wrong('convert which picture or folder, and where to: --out?') unless args.size == 1 && told[:out]
+
+      done = converted(args.first, told)
+      failed = done.count(&:error)
+      @out.puts("pictures: #{done.size - failed}, failed: #{failed}, bytes: #{done.filter_map(&:made).sum { _1.bytes.bytesize }}")
+      failed.zero? ? 0 : 1
+    end
+
+    def converted(from, told)
+      unless File.directory?(from)
+        made = PhotoFinder.convert(from, out: told[:out], **told[:convert]) if File.file?(from)
+        raise TaskError, "no such file: #{from}" unless made
+
+        return [ConvertAll::Done.new(ident: from, path: made.path, made: made).tap { shown(_1) }]
+      end
+      lock = Mutex.new
+      ConvertAll.new(from, out: told[:out], threads: told[:threads], **told[:convert]) do |one|
+        lock.synchronize do
+          shown(one)
+        end
+      end.call
+    end
+
+    def shown(one)
+      return @err.puts("#{one.ident}: #{one.error}") if one.error
+
+      @out.puts("#{one.ident}: #{one.path} (#{one.made.width}x#{one.made.height}, #{one.made.bytes.bytesize / 1024} KB)")
+    end
+
+    def sizes(all, told)
+      all.on('--width PIXELS', Integer, 'of the converted picture (1600)') { (told[:convert] ||= {})[:width] = _1 }
+      all.on('--quality NUMBER', Integer, 'of the converted picture, 1 to 100 (82)') { (told[:convert] ||= {})[:quality] = _1 }
+    end
 
     def another(args)
       told = {}
@@ -159,6 +211,8 @@ module PhotoFinder
         all.on('--wait SECONDS', Integer, 'how long to wait for the limits of the banks (180)') { told[:wait] = _1 }
         all.on('--count NUMBER', Integer, 'so many different photos of one task') { told[:count] = _1 }
         all.on('--used FILE', 'a list of the photos used: none like them comes, the new ones are added') { told[:used] = _1 }
+        all.on('--webp', 'a WebP beside each raw file too') { told[:convert] ||= {} }
+        sizes(all, told)
         all.on('--sight', 'look at the pictures too; needs photo_finder sight once') { told[:sight] = true }
         all.on('--again', 'look again for what got a gradient before') { told[:again] = true }
         all.on('--verbose', 'tell what each bank answered') { told[:verbose] = true }
@@ -194,7 +248,7 @@ module PhotoFinder
       lock = Mutex.new
       began = PhotoFinder.now
       done = Batch.new(folder, out: told[:out], threads: told[:threads], again: told[:again], patience: told[:wait],
-                               used: used(told)) do |one|
+                               used: used(told), convert: told[:convert]) do |one|
         lock.synchronize { tell(one) }
       end.call
       failed = done.count(&:error)

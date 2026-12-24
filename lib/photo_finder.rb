@@ -52,13 +52,18 @@ module PhotoFinder
     # task: a Hash, a path of a YAML file, or the words given by name. used: photos no one like which may come, see Used.
     # spares: candidates of a search before, tried first.
     # patience: seconds to wait for the limits of the banks before a gradient; the block is told of each wait.
-    def find(task = nil, out: nil, used: nil, spares: [], patience: 0, **words)
-      finder = Finder.new(Task.read(task || words), used: used)
+    # convert: :webp, or { to: :webp, width: 1600, quality: 82 } — the photo is converted too, the raw file is in result.raw;
+    # without it, and without convert in the task, the file is as the bank gave it. See Convert.
+    def find(task = nil, out: nil, used: nil, spares: [], patience: 0, convert: nil, **words)
+      task = Task.read(task || words)
+      convert = Convert.told(convert) || task.convert
+      finder = Finder.new(task, used: used)
       ends = now + patience
       until (result = finder.call(spares: spares, patience: ends - now))
         yield finder.wait if block_given?
         sleep(finder.wait)
       end
+      result = Convert.result(result, convert)
       result.write(out) if out
       result
     end
@@ -76,6 +81,7 @@ module PhotoFinder
       about, folder = photo.is_a?(Result) ? [photo.about, nil] : Result.about(photo)
       task = Task.new(about['task']).without([about['page'] || about['url'] || about['path']])
       result = Finder.new(task, used: used).call(spares: Array(about['spares']))
+      result = Convert.result(result, about['converted'] || task.convert)
       result.write(folder) if folder && !result.placeholder?
       result
     end
@@ -83,14 +89,37 @@ module PhotoFinder
     # So many different photos of one thing, or one of each scene: an Array of Result. See Many.
     #   PhotoFinder.find_many(see: 'coffee', count: 15)
     #   PhotoFinder.find_many(see: 'coffee', scenes: ['coffee beans in a sack', 'barista pouring milk'])
-    def find_many(task = nil, count: nil, scenes: [], out: nil, used: nil, patience: 0, **words)
-      results = Many.new(Task.read(task || words), count: count, scenes: scenes, used: used, patience: patience).call
+    def find_many(task = nil, count: nil, scenes: [], out: nil, used: nil, patience: 0, convert: nil, **words)
+      results = Many.new(Task.read(task || words), count: count, scenes: scenes, used: used, patience: patience,
+                                                   convert: convert).call
       results.each { _1.write(out) } if out
       results
     end
 
     # Every task of a folder.
     def find_all(folder, out:, **) = Batch.new(folder, out: out, **).call
+
+    # A smaller picture of a file for a site: photo — the bytes, the path of a file or a Result; out: a folder to write it to,
+    # with the .yml of the photo. Gives bytes, extension, width, height and, with out, path. See Convert.
+    #   PhotoFinder.convert(bytes, to: :webp, width: 1600, quality: 78).bytes
+    def convert(photo, out: nil, **settings)
+      if photo.is_a?(Result)
+        made = Convert.new(settings).call((photo.raw || photo).body)
+        made.path = Convert.result(photo, settings).write(out) if out
+        return made
+      end
+      path = photo.bytesize < 4096 && !photo.b.include?("\0") && File.file?(photo)
+      return Convert.file(photo, settings, out) if path && out
+      raise TaskError, 'convert: out: needs the path of a file or a Result' if out
+
+      Convert.new(settings).call(path ? File.binread(photo) : photo)
+    end
+
+    # Every new or changed picture of a folder, into another one: an Array of ConvertAll::Done.
+    def convert_all(folder, out:, **) = ConvertAll.new(folder, out: out, **).call
+
+    # Whether there is libvips or cwebp here.
+    def can_convert? = !Convert.tool.nil?
 
     # The banks in the order they are asked.
     def banks = Banks.all
@@ -109,6 +138,8 @@ end
 require_relative 'photo_finder/store'
 require_relative 'photo_finder/look'
 require_relative 'photo_finder/words'
+require_relative 'photo_finder/convert'
+require_relative 'photo_finder/convert_all'
 require_relative 'photo_finder/task'
 require_relative 'photo_finder/picture'
 require_relative 'photo_finder/gradient'

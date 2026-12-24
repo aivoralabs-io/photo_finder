@@ -61,6 +61,9 @@ module PhotoFinder
       end
     end
 
+    # How it must be turned to be shown right, as the camera says; 1 — it lies as it should.
+    def orientation = extension == 'jpg' ? Jpeg.new(@bytes).orientation : 1
+
     private
 
     # Every piece with its sum, to the last one.
@@ -98,15 +101,23 @@ module PhotoFinder
 
       # As it is shown: a photo of a camera may lie on its side.
       def size
-        turned = false
-        each_piece do |mark, at, length|
-          turned ||= turned?(@bytes[at, length]) if mark == 0xE1
+        each_piece do |mark, at, _|
           next unless FRAMES.include?(mark)
 
           height, width = @bytes[at + 1, 4].unpack('nn')
-          return turned ? [height, width] : [width, height]
+          return orientation >= 5 ? [height, width] : [width, height]
         end
         nil
+      end
+
+      def orientation
+        each_piece do |mark, at, length|
+          return 1 if FRAMES.include?(mark) || mark == SCAN
+
+          found = told(@bytes[at, length]) if mark == 0xE1
+          return found if found
+        end
+        1
       end
 
       # The end stands after the beginning of the picture (the small copy inside has an end of its own).
@@ -130,19 +141,19 @@ module PhotoFinder
         end
       end
 
-      def turned?(data)
-        return false unless data&.start_with?('Exif')
+      def told(data)
+        return unless data&.start_with?('Exif')
 
         tiff = data[6..]
         short, long = tiff.start_with?('II') ? %w[v V] : %w[n N]
         first = tiff[4, 4].unpack1(long)
         tiff[first, 2].unpack1(short).times do |i|
           entry = tiff[first + 2 + (i * 12), 12]
-          return entry[8, 2].unpack1(short) >= 5 if entry[0, 2].unpack1(short) == 0x0112
+          return entry[8, 2].unpack1(short).clamp(1, 8) if entry[0, 2].unpack1(short) == 0x0112
         end
-        false
+        nil
       rescue NoMethodError, TypeError
-        false
+        nil
       end
     end
   end

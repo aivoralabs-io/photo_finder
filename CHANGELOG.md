@@ -12,6 +12,9 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
 - The sight, off by default: `PhotoFinder.sight = true` or `--sight` lets a small open model look at the pictures on this
   computer. What does not show the thing falls out, two pictures of one idea are not taken twice; `about['sure']` and
   `about['sight']` tell how sure it was. Its gems and its model come only when it is wanted: `photo_finder sight`.
+- Converting, only when it is asked for: `convert: :webp` in the call or in the task, `--webp`, `PhotoFinder.convert`,
+  `PhotoFinder.convert_all` and `photo_finder convert`. The raw file stays beside. It needs libvips with ruby-vips, or cwebp;
+  finding needs neither.
 - `PhotoFinder.find_many` and `--count`: so many different photos of one thing, or one of each scene.
 - Of photos as good as each other the choice goes by the ident of the task, not by the order of the bank: the same one for the
   same task, another one for another.

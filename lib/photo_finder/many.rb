@@ -7,13 +7,14 @@ module PhotoFinder
   class Many
     THREADS = 4
 
-    def initialize(task, count: nil, scenes: [], used: nil, patience: 0)
+    def initialize(task, count: nil, scenes: [], used: nil, patience: 0, convert: nil)
       @told = task.to_h
       @scenes = scenes.map { _1.is_a?(Hash) ? _1.transform_keys(&:to_s) : { 'see' => _1.to_s } }
       @count = count || @scenes.size
       raise TaskError, 'how many photos? count or scenes' unless @count.positive?
 
       @used = Used.of(used)
+      @convert = convert
       @ends = PhotoFinder.now + patience
     end
 
@@ -43,6 +44,6 @@ module PhotoFinder
       found
     end
 
-    def find(task) = PhotoFinder.find(task, used: @used, patience: [@ends - PhotoFinder.now, 0].max)
+    def find(task) = PhotoFinder.find(task, used: @used, patience: [@ends - PhotoFinder.now, 0].max, convert: @convert)
   end
 end

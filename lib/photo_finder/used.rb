@@ -19,7 +19,10 @@ module PhotoFinder
     # fewer words say nothing
     FEWEST = 5
 
-    Row = Struct.new(:name, :look, :author, :words, :eye)
+    # told: what is said of it; before: it is of the list, not of this run.
+    Row = Struct.new(:name, :look, :author, :told, :eye, :before) do
+      def words = @words ||= Words.stems(told)
+    end
 
     # A list kept in a file, a line of JSON for each photo; several processes may write into it.
     class Log
@@ -55,7 +58,7 @@ module PhotoFinder
     # Takes the photo, if none like it is taken; look: its print, eye: what the sight made of it, once they are
     # known.
     def take!(photo, look: nil, eye: nil)
-      row = Row.new(photo.name, look, photo.author, Words.stems(photo.about), eye)
+      row = Row.new(photo.name, look, photo.author, photo.about, eye)
       @lock.synchronize do
         next false if @rows.any? { |name, other| name == row.name ? (row.look || row.eye).nil? : same?(row, other) }
 
@@ -77,7 +80,7 @@ module PhotoFinder
     # words, see Used.weights.
     def nearness(photo, weights)
       words = Words.stems(photo.about)
-      rows = @lock.synchronize { @rows.values }
+      rows = @lock.synchronize { @rows.values.reject(&:before) }
       rows.map do |row|
         if row.words.empty?
           0
@@ -100,16 +103,19 @@ module PhotoFinder
       return unless name
 
       look = told['look']&.to_i(16)
-      @rows[name] = Row.new(name, look, told['author'], Words.stems(told['about']))
+      @rows[name] = Row.new(name, look, told['author'], told['about'], nil, true)
     end
 
     def same?(one, other)
       return true if Look.alike?(one.look, other.look)
       return true if one.eye && other.eye && Sight.alike?(one.eye, other.eye)
+
+      series = one.author && one.author == other.author
+      return false if other.before && !series # there may be thousands of them
       return false if [one.words.size, other.words.size].min < FEWEST
 
       share = (one.words & other.words).size / (one.words | other.words).size.to_f
-      share >= (one.author && one.author == other.author ? SERIES : SAME)
+      share >= (series ? SERIES : SAME)
     end
 
     def common(one, other, weights)

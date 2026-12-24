@@ -9,13 +9,14 @@ module PhotoFinder
     Done = Struct.new(:ident, :path, :result, :error, :wait, keyword_init: true)
     PATIENCE = 180
 
-    def initialize(folder, out:, threads: 4, again: false, patience: PATIENCE, used: nil, &told)
+    def initialize(folder, out:, threads: 4, again: false, patience: PATIENCE, used: nil, convert: nil, &told)
       @folder = File.expand_path(folder)
       @out = File.expand_path(out)
       @threads = threads.clamp(1, 16)
       @again = again
       @patience = patience
       @used = Used.of(used)
+      @convert = Convert.told(convert)
       @told = told
       raise TaskError, "no such folder: #{folder}" unless File.directory?(@folder)
       raise TaskError, 'the photos need another folder than the tasks' if "#{@out}/".start_with?("#{@folder}/")
@@ -57,10 +58,12 @@ module PhotoFinder
     end
 
     def find(ident, path)
-      finder = Finder.new(Task.read(path, ident: ident), used: @used)
+      task = Task.read(path, ident: ident)
+      finder = Finder.new(task, used: @used)
       result = finder.call(patience: @ends - PhotoFinder.now)
       return Done.new(ident: ident, wait: finder.wait) unless result
 
+      result = Convert.result(result, @convert || task.convert)
       Done.new(ident: ident, path: result.write(@out), result: result)
     rescue Error, SystemCallError => e
       Done.new(ident: ident, error: e.message)

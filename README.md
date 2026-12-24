@@ -9,9 +9,10 @@ Finds a free photo of a thing: a task in, the raw file of a picture out, always.
 - **Author, licence and page** are written beside every photo. By default only photos that need no credit are taken.
 - **The limits of the banks are kept.** The load is spread over them; a bank without a key, over its limit or down is passed by.
 - **Never empty hands**: when nothing is found, a calm gradient of the same shape and size, with the reason.
-- Plain Ruby, no Rails, no ImageMagick. Files are downloaded over https only, from public addresses only.
+- **A small WebP when you ask for it**, in the same call: `convert: :webp`. Without it the file is as the bank gave it.
+- Plain Ruby, no Rails; libvips is needed only to convert. Files are downloaded over https only, from public addresses only.
 
-The photo is the file the bank gave, untouched: resize and convert it with a tool of your own.
+The photo is the file the bank gave, untouched, unless you ask for it [to be converted](#a-smaller-picture-for-a-site) too.
 
 ## The first photo
 
@@ -55,6 +56,7 @@ min_height: 600
 avoid: ['https://pixabay.com/…']    # pages of photos used already
 kind: photo                         # or art | history | nature | space | silhouette, to ask the banks of it too
 credit: false                       # true: photos whose author must be named are let in
+convert: webp                       # a WebP too; or {to: webp, width: 1600, quality: 82}
 colours: ['#7a5c3e']                # for the gradient
 ```
 
@@ -94,6 +96,45 @@ PhotoFinder.find_many({ see: 'coffee', ident: 'article' }, used: used,
 
 A row of the list is a Hash with `page`, `look`, `author` and `about`, or only the address of a page. Among photos that are as
 good as each other the choice goes by the ident of the task: the same task gets the same photo, another one mostly another.
+
+### A smaller picture for a site
+
+Finding and converting are two steps, and the second one runs only when it is asked for, by the call or by `convert:` in one
+task of a folder; the call wins over the task.
+
+```ruby
+result = PhotoFinder.find(see: 'cup of coffee', convert: :webp)     # 1600 wide, quality 82
+result.body         # the WebP
+result.raw.body     # the file of the bank
+PhotoFinder.find(see: 'cup of coffee', convert: { to: :webp, width: 800, quality: 75 }, out: 'photos')
+                    # photos/cup-of-coffee.webp, the raw .jpg and the .yml beside it
+
+made = PhotoFinder.convert(bytes, to: :webp, width: 1600, quality: 82)   # bytes, the path of a file or a result
+made.bytes, made.extension, made.width, made.height
+PhotoFinder.convert('photos/cup.jpg', width: 1600, out: 'webp')          # writes webp/cup.webp and webp/cup.yml
+PhotoFinder.convert_all('photos', out: 'webp', width: 1600)              # only what is new or changed
+PhotoFinder.can_convert?
+```
+
+```sh
+photo_finder find tasks --out photos --webp
+photo_finder convert photos --out webp --width 1600
+```
+
+The picture never gets larger than it was and keeps its proportions; it is cut only when `width`, `height` and `crop: true` are
+all given. It is turned as the camera says, in sRGB, without EXIF and the place it was taken at. `to` is `webp`, `jpg`, `png` or
+`avif`; in go JPEG, PNG, WebP, GIF and TIFF up to 100 megapixels, never SVG. 55 photos of 19.9 MB became 10.1 MB in 5 seconds
+at 1600 pixels, and 3.9 MB at 800.
+
+It needs libvips and the gem `ruby-vips`, or for WebP alone the command `cwebp`:
+
+```sh
+apt install libvips42     # Debian, Ubuntu; on Alpine: apk add vips; on macOS: brew install vips
+gem install ruby-vips
+```
+
+Finding works without them: `find` gives the raw file then and says why in `about['convert']`, only `PhotoFinder.convert` raises
+`PhotoFinder::Convert::Missing`.
 
 ### The sight
 

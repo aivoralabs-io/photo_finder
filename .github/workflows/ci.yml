@@ -15,12 +15,21 @@ jobs:
       fail-fast: false
       matrix:
         ruby: ['3.2', '3.3', '3.4', '4.0']
+        pictures: [true]
+        include:
+          # the light version: no libvips, no ruby-vips, no cwebp
+          - ruby: '4.0'
+            pictures: false
+    env:
+      BUNDLE_WITHOUT: ${{ matrix.pictures && 'none' || 'pictures' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libvips42t64 webp
+        if: matrix.pictures
       - run: bundle exec rspec
       - run: bundle exec rubocop
-        if: matrix.ruby == '4.0'
+        if: matrix.ruby == '4.0' && matrix.pictures
