@@ -3,7 +3,7 @@
 The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
-## 0.4.0 - unreleased
+## 0.4.0 - 2026-12-26
 
 - The sight chooses, and not only refuses: the likeliest pictures are looked at three at a time, and the nearest one is taken; a
   photo of a neighbour waits till the words of the neighbours were asked, a doubtful one till the very end.
@@ -11,8 +11,8 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
   and a woman, young and old, a person in a workshop and just a person. `opposites:` of the task tells your own. What is not
   seen makes the photo doubtful.
 - `about['doubt']`: why it is not sure, in a few words.
-- A look costs some 40 % less of the processor's time, but about twice as many pictures are looked at: the threads of the model sleep while they wait for each other, they turned
-  idle before, and libvips, where it is, squeezes the picture. `config.sight_threads`: 2, or 1 on a small machine. What was seen in a picture is kept for a month, in the memory and in the
+- A look costs some 40 % less of the processor's time, but about twice as many pictures are looked at: the threads of the model
+  sleep while they wait for each other, they turned idle before, and libvips, where it is, squeezes the picture. `config.sight_threads`: 2, or 1 on a small machine. What was seen in a picture is kept for a month, in the memory and in the
   store. The small copies are fetched side by side.
 - The page of keys: `photo_finder keys` on your computer, `mount PhotoFinder::Engine` in an application of Rails. It gathers the
   keys one bank at a time, tries each, and lets a bank be ignored. In English and Ukrainian.
