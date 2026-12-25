@@ -69,6 +69,23 @@ RSpec.describe PhotoFinder::Sight do
       expect(find.about).to include('bank' => 'pixabay', 'sure' => false)
     end
 
+    it 'looks at the next pictures only when none of the first shows the thing' do
+      names = %i[one two three four five]
+      known = names.each_with_index.to_h { |name, i| [scene(10 + i), ['cup', name == :five ? 0.12 : 0.05]] }
+      PhotoFinder.sight = eyes.new(known)
+      answers(pixabay, hits(**names.to_h { [_1, 'cup'] }))
+      looks = names.each_with_index.map { |name, i| small(name, scene(10 + i)) && file(name) }
+
+      expect(looks.size).to eq(5)
+      expect(find.about).to include('page' => 'https://pixabay.com/photos/five/', 'sure' => true)
+    end
+
+    it 'says why it is not sure' do
+      offered(:dim)
+
+      expect(find.about).to include('sure' => false, 'doubt' => 'the picture is not near enough to the words')
+    end
+
     it 'goes on without a sight that fails' do
       offered(:cup)
       PhotoFinder.sight = Class.new { def picture(_) = raise('no memory') }.new
@@ -84,6 +101,23 @@ RSpec.describe PhotoFinder::Sight do
       expect(used.take!(photo.call('two'), eye: [0.61, 0.79])).to be(false)
       expect(used.take!(photo.call('three'), eye: [1.0, 0.0])).to be(true)
     end
+  end
+
+  it 'keeps what it saw in a picture, in the store of the application too' do
+    sight = described_class.allocate
+    store = Class.new(Hash) do
+      def read(key) = self[key]
+      def write(key, value, **) = self[key] = value
+      def increment(*, **) = 1
+    end.new
+    PhotoFinder.config.store = store
+    glances = PhotoFinder::Looking::Glances
+    glances.write(sight, 'https://pixabay.com/photos/kept/', [0.6, -0.8])
+    glances.instance_variable_set(:@memory, nil)
+
+    expect(store.size).to eq(1)
+    expect(glances.read(sight, 'https://pixabay.com/photos/kept/')).to match([be_within(0.001).of(0.6), be_within(0.001).of(-0.8)])
+    expect(glances.read(eyes.new({}), 'https://pixabay.com/photos/kept/')).to be_nil
   end
 
   describe 'its model' do

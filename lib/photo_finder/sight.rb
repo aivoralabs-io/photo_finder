@@ -35,7 +35,7 @@ module PhotoFinder
     FETCH = 1800
 
     # a picture nearer to the words than that shows them; under the other one it shows something else
-    SHOWS = 0.08
+    SHOWS = 0.085
     OTHER = 0.03
     # two pictures so near to each other are of one idea
     ALIKE = 0.92
@@ -157,7 +157,8 @@ module PhotoFinder
     FILL = 1
 
     def initialize(folder)
-      threads = { intra_op_num_threads: [Etc.nprocessors / 2, 2].min.clamp(1, 2) }
+      # one thread each: two wait for one another by turning idle, which takes twice the time of the processor
+      threads = { intra_op_num_threads: 1 }
       @eye = OnnxRuntime::Model.new(File.join(folder, 'onnx/vision_model_quantized.onnx'), **threads)
       @reader = OnnxRuntime::Model.new(File.join(folder, 'onnx/text_model_quantized.onnx'), **threads)
       @pieces = Tokenizers.from_file(File.join(folder, 'tokenizer.json'))

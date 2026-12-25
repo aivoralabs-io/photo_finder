@@ -56,6 +56,7 @@ min_height: 600
 avoid: ['https://pixabay.com/…']    # pages of photos used already
 kind: photo                         # or art | history | nature | space | silhouette, to ask the banks of it too
 credit: false                       # true: photos whose author must be named are let in
+opposites: {velcro: laces}          # with the sight: what is not to be seen instead of a word of see
 convert: webp                       # a WebP too; or {to: webp, width: 1600, quality: 82}
 colours: ['#7a5c3e']                # for the gradient
 ```
@@ -154,9 +155,14 @@ they are there the search goes on by tags. In an application with Bundler, and i
 bundle exec photo_finder sight
 ```
 
-On 148 tasks of everyday things the photos that a person called wrong went from 31 to 13. It takes some 0.5 GB of memory and one
-to two seconds more for a photo. `about['sure']` tells whether the picture itself
-shows the thing, `about['sight']` how near it is. An object of your own with `picture(bytes)` and `words(text)`, both giving a unit
+What makes a thing this one — *rubber* boots, a *tall* glass, a *woman* — is asked for itself: the picture must be nearer to your
+words than to the same words with the opposite. The usual opposites are known, `opposites:` in the task tells your own, and
+`opposites: { old: [] }` takes one away. The pictures are looked at three at a time, the likeliest first, no more than
+`config.glances` (9) for one search, till one surely shows the thing.
+
+`about['sure']` tells whether it does, `about['doubt']` why not (*not seen: rubber*), `about['sight']` how near it is, -1 to 1:
+look at those that are not sure. It takes some 0.5 GB of memory and a few looks for a photo, each a fraction of a second of one
+processor, two or three times less with libvips than without; what was seen is kept in your store for a month. An object of your own with `picture(bytes)` and `words(text)`, both giving a unit
 vector, may take its place: `PhotoFinder.sight = MySight.new`.
 
 ### When the banks have no room

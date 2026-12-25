@@ -31,7 +31,7 @@ PhotoFinder.banks.each do |bank|
     rows.map do |row|
       # recorded before the words of the address were taken too
       about = key == :pixabay ? [row['about'], bank.send(:slug, row['page'])].join(', ') : row['about']
-      PhotoFinder::Photo.of(row.merge('url' => row['page'], 'about' => about))
+      PhotoFinder::Photo.of(row.merge('url' => row['page'], 'about' => about, 'thumb' => SMALLER[row['page']]))
     end
   end
 end
@@ -39,13 +39,20 @@ end
 # The small copies are fetched once; the file itself is only said to be of the size the bank told.
 SMALL = File.join(folder, 'small')
 FileUtils.mkdir_p(SMALL)
-SMALLER = answers.values.flat_map(&:values).flatten.to_h { |row| [row['page'], row['thumb']] }
+KEPT = ->(url) { File.join(SMALL, Digest::SHA256.hexdigest(url.to_s)) }
+# the address of one copy differs from answer to answer: one that is there already is taken
+SMALLER = answers.values.flat_map(&:values).flatten.group_by { _1['page'] }.transform_values do |rows|
+  copies = rows.map { _1['thumb'] }
+  copies.find { File.exist?(KEPT.call(_1)) } || copies.first
+end
 SIZES = answers.values.flat_map(&:values).flatten.to_h { |row| [row['page'], row.values_at('width', 'height')] }
 PhotoFinder::Finder::Hosts.prepend(Module.new do
-  def download(url)
+  def download(url, **)
     return head(*SIZES[url]) if SIZES.key?(url)
 
-    path = File.join(SMALL, Digest::SHA256.hexdigest(url))
+    path = KEPT.call(url)
+    raise PhotoFinder::Error, 'no copy kept' if ENV['OFFLINE'] && !File.exist?(path)
+
     File.binwrite(path, super) unless File.exist?(path)
     File.binread(path)
   end
@@ -57,26 +64,50 @@ PhotoFinder::Finder::Hosts.prepend(Module.new do
   end
 end)
 
+LOOKS = [0, 0] # rubocop:disable Style/MutableConstant
+if ENV['PHOTO_FINDER_SIGHT'] == '1'
+  require 'photo_finder/sight'
+  # what the model said of each picture and words is kept in this file, so that a run costs little; the looks are counted
+  kept = ENV['SEEN'] && File.exist?(ENV['SEEN']) ? Marshal.load(File.binread(ENV['SEEN'])) : {} # rubocop:disable Security/MarshalLoad
+  at_exit { File.binwrite(ENV['SEEN'], Marshal.dump(kept)) if ENV['SEEN'] }
+  PhotoFinder::Sight.prepend(Module.new do
+    define_method(:picture) do |bytes|
+      LOOKS[0] += 1
+      kept[Digest::SHA256.digest(bytes)] ||= super(bytes)
+    end
+    define_method(:words) do |text|
+      (@asked ||= {})[text] = true
+      LOOKS[1] = @asked.size
+      kept[text.downcase] ||= super(text)
+    end
+  end)
+end
+
 name = File.basename(tasks_path, '.yml')
 out = File.join(__dir__, 'out')
 FileUtils.mkdir_p(out)
 before = File.exist?(File.join(out, "#{name}.json")) ? JSON.parse(File.read(File.join(out, "#{name}.json"))) : {}
 used = PhotoFinder::Used.new
 sure = {}
+doubt = {}
 began = PhotoFinder.now
+worked = Process.clock_gettime(Process::CLOCK_PROCESS_CPUTIME_ID)
 rows = YAML.load_file(tasks_path).map do |ident, told|
   result = PhotoFinder.find(told.merge('ident' => ident), used: used, patience: 3600)
   sure[ident] = result.about['sure']
+  doubt[ident] = result.about['doubt']
   photos = result.placeholder? ? [] : [result.about.merge('thumb' => nil), *result.spares].map { PhotoFinder::Photo.of(_1) }
   photos.first&.thumb = SMALLER[photos.first.page]
   [ident, PhotoFinder::Task.new(told.merge('ident' => ident)), photos,
    photos.empty? ? 'gradient' : verdicts.dig(ident, photos.first.page) || 'unseen']
 end
-puts("seconds: #{(PhotoFinder.now - began).round}")
+seconds = (PhotoFinder.now - began).round
+puts("seconds: #{seconds}, of the processor: #{(Process.clock_gettime(Process::CLOCK_PROCESS_CPUTIME_ID) - worked).round}, " \
+     "looked at: #{LOOKS[0]}, words: #{LOOKS[1]}")
 
 rows.each do |ident, _, photos, verdict|
   first = photos.first
-  verdict += '?' if sure[ident] == false && PhotoFinder.config.eyes
+  verdict += "? #{doubt[ident]}" if sure[ident] == false && PhotoFinder.config.eyes
   changed = before.key?(ident) && before[ident] != first&.page ? '*' : ' '
   puts("#{changed} #{verdict.ljust(8)} #{ident.ljust(22)} #{first ? "#{first.score} #{first.bank} #{first.page}" : '-'}")
 end

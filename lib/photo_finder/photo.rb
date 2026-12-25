@@ -5,9 +5,9 @@ module PhotoFinder
   # about: what the bank says of it, its title and tags; credit: what must be told beside it; path: the file of a library;
   # thumb: a small copy to show, where the bank has one; year: when it was made, where the bank tells; look: its print, see
   # Look; score: how sure it is by its words that it shows what is asked, 0 to 1; sight: how near the picture itself is to the
-  # words, and sure: whether that is enough, see Sight.
+  # words, sure: whether that is enough, and doubt: why not, see Judge.
   Photo = Struct.new(:bank, :url, :thumb, :path, :width, :height, :author, :licence, :page, :about, :credit, :score, :year, :look,
-                     :sight, :sure,
+                     :sight, :sure, :doubt,
                      keyword_init: true) do
     # From a row of the store or of the file beside a picture.
     def self.of(row)

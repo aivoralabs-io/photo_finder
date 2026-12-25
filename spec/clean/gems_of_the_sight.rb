@@ -25,7 +25,7 @@ jpeg = "\xFF\xD8".b + "\xFF\xDB".b + [67, 0, *([8] * 64)].pack('nC*') +
        "\xFF\xC0".b + [11, 8, 8, 8, 1, 1, 0x11, 0].pack('nCnnC4') +
        "\xFF\xC4".b + [20, 0, 1, *([0] * 15), 0].pack('nC*') + "\xFF\xC4".b + [20, 0x10, 1, *([0] * 15), 0].pack('nC*') +
        "\xFF\xDA".b + [8, 1, 1, 0, 0, 63, 0].pack('nC6') + "\x3F\xFF\xD9".b
-dots = PhotoFinder::Squeeze.new.call(jpeg)
+dots = PhotoFinder::Squeeze.new.call(jpeg)&.to_ruby
 abort('the picture is not read') unless dots&.first&.map { |part| [part.size, part.first.size] } == [[224, 224]] * 3
 abort('the picture is read wrong') unless dots.flatten.all? { _1.abs < 0.01 }
 warn('the gems of the sight are installed and work')

@@ -5,6 +5,16 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
 
 ## 0.4.0 - unreleased
 
+- The sight chooses, and not only refuses: the likeliest pictures are looked at three at a time, and the nearest one is taken; a
+  photo of a neighbour waits till the words of the neighbours were asked, a doubtful one till the very end.
+- The feature of a thing is looked for by itself, against its opposite: rubber and leather, tall and short, grey and blue, a man
+  and a woman, young and old, a person in a workshop and just a person. `opposites:` of the task tells your own. What is not
+  seen makes the photo doubtful.
+- `about['doubt']`: why it is not sure, in a few words.
+- A look costs less than half of the processor's time: each model runs in one thread, since two waited for each other by turning
+  idle, and libvips, where it is, squeezes the picture. What was seen in a picture is kept for a month, in the memory and in the
+  store. The small copies are fetched side by side.
+- `config.glances` is now of one search, 9; it was 20 of a task.
 - The sight installs itself on Ruby 3.2 too: the version of `tokenizers` asked for did not exist for it. The CI installs the gems
   of the sight on a clean Ruby 3.2 and 4.0.
 - A store that cannot be written is told of once, and the memory of the process is taken instead: the limits of the banks are

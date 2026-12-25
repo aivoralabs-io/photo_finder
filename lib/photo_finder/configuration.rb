@@ -25,7 +25,7 @@ module PhotoFinder
     # user_agent: how the application calls itself to the banks: 'my-app/1.0 (+https://…)'; nil — the name and the page of the gem
     # sight: true — the pictures are looked at too, by a small model on this computer, see Sight; an object of your own may
     #   be given instead. false — by the words of the banks only; not set — true when PHOTO_FINDER_SIGHT=1
-    # models: the folder of the model; glances: so many pictures are looked at for one task
+    # models: the folder of the model; glances: so many pictures are looked at for one search
     # wrap_thread: a block called around the work of each thread of the gem
     # resolver: a block given the name of a host, its addresses; nil — those of the system
     attr_accessor :keys, :key_store, :folder, :banks, :library, :exclude, :within, :limits, :max_bytes, :download_timeout, :pause,
@@ -43,7 +43,7 @@ module PhotoFinder
       @download_timeout = 30
       @pause = 0.2
       @repeats = [2, 5]
-      @glances = 20
+      @glances = 9
       @models = File.join(ENV.fetch('XDG_CACHE_HOME') { File.join(Dir.home, '.cache') }, 'photo_finder')
       @logger = Logger.new($stderr, level: Logger::WARN)
       @lock = Mutex.new

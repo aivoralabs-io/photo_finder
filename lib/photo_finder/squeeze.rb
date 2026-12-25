@@ -5,7 +5,8 @@ require_relative 'dots'
 
 module PhotoFinder
   # Turns the waves of a JPEG into dots and squeezes the picture into a square, as the model of the sight wants it. It is a small
-  # model of its own, written here in the form of ONNX and run by the same onnxruntime: in Ruby it takes half a second.
+  # model of its own, written here in the form of ONNX and run by the same onnxruntime: in Ruby it takes half a second. When
+  # there is libvips it does the same some times faster, and reads PNG and WebP too.
   class Squeeze
     SIDE = 224
     # what each of the 64 waves of a square adds to its dots
@@ -22,21 +23,39 @@ module PhotoFinder
     NONE = { waves: [[Array.new(64, 0)]].freeze, quant: Array.new(64, 1).freeze, height: 8, width: 8 }.freeze
 
     def initialize
-      @model = OnnxRuntime::Model.new(StringIO.new(Form.new.to_s))
+      @model = OnnxRuntime::Model.new(StringIO.new(Form.new.to_s), intra_op_num_threads: 1)
     end
 
-    # The picture as [1, 3, 224, 224], -1 to 1; nil — not a JPEG we can read.
-    def call(bytes)
+    # The picture as a tensor of [1, 3, 224, 224], -1 to 1; nil — not one we can read.
+    def call(bytes) = Convert.tool == :vips ? by_vips(bytes) : by_waves(bytes)
+
+    private
+
+    def by_vips(bytes)
+      image = Vips::Image.thumbnail_buffer(bytes, SIDE, height: SIDE, size: :force).colourspace(:srgb)
+      image = image.flatten(background: 255) if image.has_alpha?
+      image = ((image.extract_band(0, n: 3) / 127.5) - 1).cast(:float).copy_memory
+      tensor([1, 3, SIDE, SIDE], Array.new(3) { image[_1].write_to_memory }.join)
+    rescue Vips::Error
+      nil
+    end
+
+    def by_waves(bytes)
       parts = Dots.new(bytes).parts or return
       parts += [NONE, NONE] if parts.one?
       told = parts.each_with_index.with_object({}) do |(part, i), inputs|
         rows = part[:waves]
-        inputs["waves#{i}"] = rows
+        inputs["waves#{i}"] = tensor([rows.size, rows.first.size, 64], rows.flatten.pack('e*'))
         inputs["quant#{i}"] = part[:quant]
         inputs["shape#{i}"] = [1, 1, rows.size * 8, rows.first.size * 8]
         inputs["size#{i}"] = [part[:height], part[:width]]
       end
-      @model.predict(told)['dots']
+      @model.predict(told, output_type: :ort_value)['dots']
+    end
+
+    # Given as bytes: an Array of 150 000 numbers is made and read by Ruby longer than the model thinks.
+    def tensor(sides, bytes)
+      OnnxRuntime::OrtValue.from_shape_and_type(sides, :float).tap { _1.data_ptr.write_bytes(bytes) }
     end
 
     # The file of the model: messages of protobuf, the number of a field and its value one after another.
