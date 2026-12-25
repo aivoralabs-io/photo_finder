@@ -2,6 +2,7 @@
 
 require 'digest'
 require 'json'
+require 'securerandom'
 require 'yaml'
 require_relative 'photo_finder/version'
 
@@ -137,6 +138,10 @@ end
 
 require_relative 'photo_finder/store'
 require_relative 'photo_finder/look'
+require_relative 'photo_finder/key_store'
+require_relative 'photo_finder/keys'
+require_relative 'photo_finder/texts'
+require_relative 'photo_finder/guard'
 require_relative 'photo_finder/words'
 require_relative 'photo_finder/convert'
 require_relative 'photo_finder/convert_all'

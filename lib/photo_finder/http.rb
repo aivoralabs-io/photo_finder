@@ -58,11 +58,11 @@ module PhotoFinder
 
     module_function
 
-    # form: the fields of a POST; else a GET.
-    def request(url, headers: {}, form: nil, max_bytes: 5 * 1024 * 1024, within: OPEN + READ, into: nil)
+    # form or json: what is sent by a POST; else a GET.
+    def request(url, headers: {}, form: nil, json: nil, max_bytes: 5 * 1024 * 1024, within: OPEN + READ, into: nil)
       uri = parse(url)
       Timeout.timeout(within, Net::ReadTimeout) do
-        exchange(uri, addresses(uri.hostname), message(uri, headers, form), max_bytes, into)
+        exchange(uri, addresses(uri.hostname), message(uri, headers, form, json), max_bytes, into)
       end
     end
 
@@ -134,12 +134,16 @@ module PhotoFinder
       raise Busy, "#{host}: the name leads nowhere"
     end
 
-    def message(uri, headers, form)
+    def message(uri, headers, form, json)
       # no compressed answer: a small one could grow far over the limit
       sent = { 'User-Agent' => user_agent(uri.hostname), 'Accept' => 'application/json',
                'Accept-Encoding' => 'identity' }.merge(headers)
-      message = (form ? Net::HTTP::Post : Net::HTTP::Get).new(uri, sent)
+      message = (form || json ? Net::HTTP::Post : Net::HTTP::Get).new(uri, sent)
       message.set_form_data(form) if form
+      if json
+        message.content_type = 'application/json'
+        message.body = JSON.generate(json)
+      end
       message
     end
 

@@ -13,12 +13,20 @@ module PhotoFinder
   class Bank
     # good_for: common or the subjects of Words
     # env: the names of its keys, all are needed; register_url, key_url: where to get them
+    # optional: { name => type } of what may be given too
     # credit: none | by_licence (what the licence of each photo asks) | always
     # limits: [[requests, seconds], …] of the bank; days: how long an answer is kept
     # spare: asked when the others have too few
     # closed: why it is not asked though its terms let us
-    ABOUT = { title: nil, good_for: %i[common], env: [], credit: :none, licence: nil, terms_url: nil, base_url: nil,
-              register_url: nil, key_url: nil, limits: [[60, 60]], days: 1, spare: false, closed: nil }.freeze
+    ABOUT = { title: nil, good_for: %i[common], env: [], optional: {}, credit: :none, licence: nil, terms_url: nil,
+              base_url: nil, register_url: nil, key_url: nil, limits: [[60, 60]], days: 1, spare: false, closed: nil }.freeze
+    # The bank says that the request is wrong, or refuses the key.
+    class Rejected < Error; end
+    class KeyRefused < Busy; end
+
+    # what a key is tried with: every bank has it; and for how long
+    TRIAL = 'flower'
+    TRIED = 10
     # of those whose size the bank does not tell, how many are looked at, by the first bytes of the file
     MEASURED = 4
     HEAD = 128 * 1024
@@ -59,6 +67,39 @@ module PhotoFinder
     # The names of the keys it has not got.
     def missing = env.reject { PhotoFinder.config.key(_1) }
 
+    # Where its key is.
+    def url = key_url || register_url
+
+    # What a person may give: [{ name:, type: :key | :email | :text, needed: }]
+    def fields
+      env.map { { name: _1, type: :key, needed: true } } + optional.map { |name, type| { name: name, type: type, needed: false } }
+    end
+
+    # { title:, purpose:, steps: [], fields: { name => title } } in the language.
+    def texts(locale) = Texts.bank(self, locale)
+
+    # A small real request: :works | :refused | :no_answer. values: { name => value } to be tried instead of those there are.
+    def check(values = nil)
+      before = %i[photo_finder_keys photo_finder_till].to_h { [_1, Thread.current[_1]] }
+      Thread.current[:photo_finder_keys] = values&.to_h { |name, value| [name.to_s, value.to_s.strip] }
+      Thread.current[:photo_finder_till] = PhotoFinder.now + TRIED
+      noted { found(TRIAL, Task.new(see: TRIAL)) }
+      Rests.forget!(key)
+      :works
+    rescue KeyRefused, Rejected
+      # what was only tried says nothing of the key there is
+      Rests.forget!(key) if values
+      env.any? ? :refused : :no_answer
+    rescue Error
+      :no_answer
+    ensure
+      before.each { |name, value| Thread.current[name] = value }
+    end
+
+    # Whether a key can be had by a mail, without a page of the bank; register(email) => { name => value } or nil.
+    def registers? = false
+    def register(_email) = nil
+
     # What the bank has for the words, kept as long as it asks.
     def photos(words, task)
       known(words, task) || begin
@@ -81,7 +122,7 @@ module PhotoFinder
 
     def limited = PhotoFinder.config.limits.fetch(key, limits)
 
-    def value(name) = PhotoFinder.config.key(name)
+    def value(name) = Thread.current[:photo_finder_keys]&.fetch(name, nil) || PhotoFinder.config.key(name)
 
     # credit is told only of a photo that needs one.
     def photo(licence:, author: nil, credit: nil, **told)
@@ -106,12 +147,14 @@ module PhotoFinder
     end
 
     # path: after base_url, or a whole address the bank gave.
-    def json(path, query = {}, headers: {}, form: nil)
+    def json(path, query = {}, headers: {}, form: nil, body: nil)
       url = path.start_with?('https://') ? path : base_url + path
       url += "?#{URI.encode_www_form(query)}" if query.any?
 
       take_turn!
-      JSON.parse(answered(form ? Http.request(url, headers: headers, form: form) : Http.follow(url, headers: headers)))
+      sent = form || body
+      response = sent ? Http.request(url, headers: headers, form: form, json: body) : Http.follow(url, headers: headers)
+      JSON.parse(answered(response))
     rescue *Http::FAILURES => e
       Rests.rest!(key, Rests::SLOW, e.class.name)
       raise Busy, "#{key}: #{e.class}"
@@ -148,7 +191,8 @@ module PhotoFinder
         busy!(403, least: Rests::SLOW) if response.status == 403 && Rests.first!(key, 403)
 
         Rests.rest!(key, Rests::REFUSED, "#{response.status}, refused")
-        raise Busy, "#{key}: #{response.status}, refused#{': is its key right?' if env.any?}"
+        raise KeyRefused, "#{key}: #{response.status}, refused#{': is its key right?' if env.any?}"
+      when 400 then raise Rejected, "#{key}: 400#{': is its key right?' if env.any?}"
       else raise Error, "#{key}: #{response.status}"
       end
     end

@@ -9,8 +9,14 @@ module PhotoFinder
     # seconds till a store that failed is tried again
     AGAIN = 60
 
-    # keys: { 'PIXABAY_API_KEY' => '…' }, looked at first; then key_store; then the environment
-    # key_store: an object with read(name), write(name, value) and delete(name)
+    # key_store: where the page of keys keeps them: read(name), write(name, value), delete(name), see KeyStore; looked at
+    #   first
+    # keys: { 'PIXABAY_API_KEY' => '…' }, looked at next; then the environment
+    # authenticate: a block given the request of the page of keys in an application; true — this person may enter. Without
+    #   it the page is closed to all
+    # on_attention: a block given the banks a person should decide of, see Guard
+    # guard: false — nobody is asked for keys at the start; enough: so many banks of everyday things are to work
+    # locale: the language of the page of keys; nil — that of the browser
     # store: the answers of the banks kept for a day and the rests of the banks: read(key), write(key, value, expires_in:),
     #   increment(key, by, expires_in:), delete(key) — that is, Rails.cache will do
     # folder: the folder of the store when none is given; nil — the memory of the process
@@ -33,8 +39,8 @@ module PhotoFinder
     # resolver: a block given the name of a host, its addresses; nil — those of the system
     attr_accessor :keys, :key_store, :folder, :banks, :library, :exclude, :within, :limits, :max_bytes, :download_timeout, :pause,
                   :repeats, :logger, :check, :wrap_thread, :resolver, :user_agent, :sight, :models,
-                  :glances, :sight_threads
-    attr_writer :store
+                  :glances, :sight_threads, :guard, :enough, :locale
+    attr_writer :store, :authenticate, :on_attention
 
     def initialize
       @keys = {}
@@ -49,6 +55,8 @@ module PhotoFinder
       @glances = 12
       @sight_threads = (Etc.nprocessors / 2).clamp(1, 2)
       @models = File.join(ENV.fetch('XDG_CACHE_HOME') { File.join(Dir.home, '.cache') }, 'photo_finder')
+      @guard = true
+      @enough = 2
       @logger = Logger.new($stderr, level: Logger::WARN)
       @lock = Mutex.new
     end
@@ -81,9 +89,13 @@ module PhotoFinder
       wanted == true ? Sight.ready : wanted
     end
 
+    # With a block it is kept, without one it is given.
+    def authenticate(&block) = block ? @authenticate = block : @authenticate
+    def on_attention(&block) = block ? @on_attention = block : @on_attention
+
     # The value of a key, or nil. A store of keys that fails is no reason to stop: the environment is asked.
     def key(name)
-      [-> { keys[name] }, -> { stored(name) }, -> { ENV.fetch(name, nil) }].each do |place|
+      [-> { stored(name) }, -> { keys[name] }, -> { ENV.fetch(name, nil) }].each do |place|
         value = place.call.to_s.strip
         return value unless value.empty?
       end

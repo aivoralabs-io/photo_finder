@@ -11,7 +11,7 @@ require 'zlib'
 
 keys, tasks, target, *only = ARGV
 PhotoFinder.configure do |config|
-  config.keys = PhotoFinder::EnvFile.read(keys, PhotoFinder::Banks.names)
+  config.key_store = PhotoFinder::KeyStore::EnvFile.new(keys)
   config.logger = nil
   config.banks -= [:phylopic]
 end

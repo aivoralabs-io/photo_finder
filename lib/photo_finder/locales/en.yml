@@ -1,0 +1,78 @@
+page:
+  title: Keys of the photo banks
+  left: 'Banks left to decide on: %{count}. Give a key, or say that the bank is not needed.'
+  all_done: Nothing more is needed. This page can be closed.
+  have: Working with a key
+  others: Other banks
+  open: 'Open %{bank}'
+  paste: Paste and save
+  save: Save
+  later: Later
+  ignore: Ignore this bank
+  unignore: Take back
+  replace: Replace
+  give: Give a key
+  check: Check
+  close: Close
+  terms: Terms of the bank
+  optional: may be left empty
+  there: There is one; a new value takes its place
+  email: Your mail
+  email_note: 'It is sent to %{bank} and kept nowhere else.'
+  register: Get the keys by mail
+  registered: 'The keys of %{bank} are saved. Open the link in its letter: until then the limits are small.'
+  working: One moment…
+  no_clipboard: The browser did not give the clipboard. Paste the key into the field.
+  state_ready: There is a key
+  state_keyless: Needs no key
+  state_ignored: Ignored
+  state_undecided: No key
+  check_works: The bank answers, all is well
+  check_refused: The bank refuses this key. Copy it once more and save it again.
+  check_no_answer: Saved, but the bank does not answer now. Check it later.
+  why_empty: Fill in the field.
+  why_wrong: This does not look like a key. Copy it once more, without spaces.
+  why_wrong_email: Check the mail.
+  why_nowhere: 'There is nowhere to keep the keys: the application gave no key_store.'
+  why_not_registered: The bank did not register the mail. Try again in a few minutes.
+  why_there: The keys are there already.
+  why_stale: Load the page again and repeat.
+  why_failed: It did not work. Load the page again and repeat.
+banks:
+  pixabay:
+    purpose: Everyday things, places and people. The most useful one, no credit under the photo.
+    steps:
+      - Sign up, or sign in when you have an account.
+      - Open the page of its API and find the parameter key in the list, the key is beside it.
+      - Copy the key and come back here.
+    fields: { PIXABAY_API_KEY: Key }
+  openverse:
+    purpose: One search over many open collections. It answers without a key too, only a few times a day.
+    steps:
+      - Write your mail below, the keys come at once.
+      - Open the link in the letter of Openverse.
+    fields: { OPENVERSE_CLIENT_ID: Client ID, OPENVERSE_CLIENT_SECRET: Client secret }
+  smithsonian:
+    purpose: American museums, history, nature, aircraft and space.
+    steps:
+      - Fill in the form, a name and a mail are enough.
+      - Copy the key from the page or from the letter.
+    fields: { SMITHSONIAN_API_KEY: Key }
+  europeana:
+    purpose: Art, old photographs and history of Europe.
+    steps:
+      - Create an account and confirm the mail.
+      - Open Manage API keys beside your name and ask for a personal key.
+      - 'For a site in production ask for a project key too: people look at it, a few days.'
+    fields: { EUROPEANA_API_KEY: Key }
+  wikimedia:
+    purpose: Places, history, technology and nature. No key; a mail to reach you raises the limits.
+    fields: { WIKIMEDIA_CONTACT: Mail to reach you }
+  cleveland: { purpose: 'Paintings, graphics and things of art.' }
+  met: { purpose: 'Art of all times, clothes and arms.' }
+  rijksmuseum: { purpose: 'Dutch painting, graphics and things of art.' }
+  smk: { purpose: 'Danish and European painting.' }
+  wellcome: { purpose: 'The history of science and medicine.' }
+  nasa: { purpose: 'Space, the Earth from above, aircraft.' }
+  gbif: { purpose: 'Animals and plants by their names.' }
+  phylopic: { purpose: 'Silhouettes of animals and plants.' }

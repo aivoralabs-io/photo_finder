@@ -7,7 +7,8 @@ module PhotoFinder
       # one of the widths it keeps
       WIDTH = 1920
       PAUSE = 1
-      about title: 'Wikimedia Commons', credit: :by_licence, licence: 'the licence of each file', spare: true,
+      about title: 'Wikimedia Commons', optional: { 'WIKIMEDIA_CONTACT' => :email }, credit: :by_licence,
+            licence: 'the licence of each file', spare: true,
             terms_url: 'https://commons.wikimedia.org/wiki/Commons:Reusing_content_outside_Wikimedia',
             base_url: 'https://commons.wikimedia.org/w/api.php', limits: [[200, 60]]
 

@@ -24,6 +24,18 @@ module PhotoFinder
         end
       end
 
+      def registers? = true
+
+      # An application is registered by one request; until the link in its letter is opened the limits are small.
+      def register(email)
+        told = { name: "photo_finder-#{SecureRandom.hex(6)}", description: 'Finds openly licensed photos', email: email }
+        data = json('/auth_tokens/register/', body: told)
+        pair = data.values_at('client_id', 'client_secret')
+        env.zip(pair).to_h if pair.all?
+      rescue Error, JSON::ParserError
+        nil
+      end
+
       private
 
       # The one there is, while it is good and the key is the same.

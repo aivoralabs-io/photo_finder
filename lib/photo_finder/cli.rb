@@ -2,7 +2,6 @@
 
 require 'optparse'
 require_relative '../photo_finder'
-require_relative 'env_file'
 
 module PhotoFinder
   # The command photo_finder.
@@ -19,6 +18,7 @@ module PhotoFinder
         photo_finder another photos/cup.jpg    another photo instead of this one
         photo_finder sight                     fetches all that --sight needs, 213 MB, and tries it
         photo_finder banks                     which banks are on, and which keys they need
+        photo_finder clean                     throws away what it kept here for more than a day
 
       photo_finder find --help tells of the options.
     TEXT
@@ -39,6 +39,7 @@ module PhotoFinder
       when 'another' then another(args)
       when 'convert' then convert(args)
       when 'banks' then banks(args)
+      when 'clean' then clean
       when 'sight' then sight
       when '--version', '-v' then say(VERSION)
       when nil, 'help', '--help', '-h' then say(HELP)
@@ -71,6 +72,7 @@ module PhotoFinder
       return wrong('what to find? A task, a folder of tasks or --see') unless args.size == (told[:words].empty? ? 1 : 0)
 
       prepare!(told)
+      attention!
       from = args.first
       return find_all(from, told) if from && File.directory?(from)
 
@@ -167,6 +169,57 @@ module PhotoFinder
       0
     end
 
+    # One line, once a week: the search does without the keys that are not there.
+    def attention!
+      banks = Guard.banks
+      return if banks.empty? || Guard.spoken?
+
+      @err.puts("no key for #{banks.map(&:title).join(', ')}: photo_finder keys opens a page to give them, or to do without")
+    end
+
+    # The page of keys, in the browser of this computer, till Ctrl+C.
+    def keys(args)
+      told = { env: '.env', port: 0, open: true }
+      parser = OptionParser.new do |all|
+        all.banner = 'photo_finder keys [options]'
+        all.on('--env FILE', 'where the keys are kept, NAME=value (.env)') { told[:env] = _1 }
+        all.on('--port NUMBER', Integer, 'of the page (any that is free)') { told[:port] = _1 }
+        all.on('--locale LANGUAGE', Texts.locales, Texts.locales.join(' | ')) { PhotoFinder.config.locale = _1 }
+        all.on('--no-open', 'do not open the browser') { told[:open] = false }
+        all.on('-h', '--help') { told[:help] = true }
+      end
+      parser.parse!(args)
+      return say(parser.help) if told[:help]
+
+      prepare!(told, fresh: true)
+      serve(told)
+    end
+
+    def serve(told)
+      require_relative 'server'
+      server = Server.new(port: told[:port])
+      # the address lets in whoever opens it first, and once
+      @out.puts("the keys go to #{told[:env]}, Ctrl+C when done", server.address)
+      browse(server.address) if told[:open]
+      server.run
+      0
+    rescue Interrupt
+      server&.stop
+      0
+    end
+
+    def browse(address)
+      command = RbConfig::CONFIG['host_os'].include?('darwin') ? 'open' : 'xdg-open'
+      Process.detach(spawn(command, address, out: File::NULL, err: File::NULL))
+    rescue SystemCallError
+      nil # there is no browser here: the address is printed
+    end
+
+    # Only its own files, by their form.
+    def clean
+      say("thrown away: #{Store::Files.new(self.class.folder).clean!(older_than: 24 * 60 * 60)}")
+    end
+
     # What the sight needs, all in one go: the gems, into the bundle when there is one, and the model.
     def sight
       require_relative 'sight'
@@ -220,10 +273,13 @@ module PhotoFinder
       end
     end
 
-    def prepare!(told)
+    # fresh: the file of the keys may not be there yet
+    def prepare!(told, fresh: false)
+      raise Error, "no file #{told[:env]}" unless told[:env].nil? || fresh || File.file?(told[:env])
+
       config = PhotoFinder.config
       config.folder ||= self.class.folder
-      config.keys = EnvFile.read(told[:env], Banks.names).merge(config.keys) if told[:env]
+      config.key_store = KeyStore::EnvFile.new(told[:env]) if told[:env]
       config.banks = without(told[:without], config.banks) if told[:without]
       look! if told[:sight]
       config.exclude += told[:exclude] if told[:exclude]

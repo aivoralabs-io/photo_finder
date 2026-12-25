@@ -21,7 +21,7 @@ Gem::Specification.new do |spec|
     'bug_tracker_uri' => "#{spec.homepage}/issues",
     'rubygems_mfa_required' => 'true'
   }
-  spec.files = Dir['lib/**/*.{rb,yml,erb}'] + %w[CHANGELOG.md LICENSE README.md]
+  spec.files = Dir['lib/**/*.{rb,yml,html,css,js}'] + %w[CHANGELOG.md LICENSE README.md]
   spec.bindir = 'exe'
   spec.executables = ['photo_finder']
   spec.add_dependency 'logger', '~> 1.5'

@@ -28,6 +28,7 @@ RSpec.describe PhotoFinder::CLI do
     env = File.join(folder, 'keys.env')
     File.write(env, "OTHER=1\nexport PIXABAY_API_KEY=\"pixa-secret\" \n")
 
+    expect(run('find', '--see', 'cup of coffee', '--out', photos, '--env', "#{env}.other")).to eq(1)
     expect(run('find', '--see', 'cup of coffee', '--out', photos, '--env', env)).to eq(0)
     expect(File.binread(File.join(photos, 'cup-of-coffee.jpg'))).to eq(jpeg(1280, 853))
     expect(about('cup-of-coffee')).to include('file' => 'cup-of-coffee.jpg', 'bank' => 'pixabay', 'licence' => 'pixabay')

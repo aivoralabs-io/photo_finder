@@ -30,7 +30,7 @@ module PhotoFinder
     def [](key) = @known[key.to_sym]
 
     # The names of all the keys, and of the way to reach whoever runs the program.
-    def names = [*@known.values.flat_map(&:env), 'WIKIMEDIA_CONTACT'].uniq
+    def names = @known.values.flat_map { |bank| bank.fields.map { _1[:name] } }.uniq
 
     # Those good for the words, in groups: the next group only when the one before has nothing good. Art, history and space are
     # asked of their own banks first; of nature the common ones know more.
