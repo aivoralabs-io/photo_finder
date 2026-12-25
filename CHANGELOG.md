@@ -3,6 +3,13 @@
 The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 0.4.0 - unreleased
+
+- The sight installs itself on Ruby 3.2 too: the version of `tokenizers` asked for did not exist for it. The CI installs the gems
+  of the sight on a clean Ruby 3.2 and 4.0.
+- A store that cannot be written is told of once, and the memory of the process is taken instead: the limits of the banks are
+  kept all the same.
+
 ## 0.3.0 - 2026-12-25
 
 - Old pictures — scans, prints, black and white photos, those made before 1990 — lose to any photo of today, unless the task

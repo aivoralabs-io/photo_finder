@@ -14,6 +14,21 @@ RSpec.describe PhotoFinder::Store do
     end
   end
 
+  it 'is told of once when it cannot be written, and the limits are kept in the memory' do
+    File.write(File.join(folder, 'answers'), 'not a folder')
+    said = StringIO.new
+    PhotoFinder.configure do |config|
+      config.folder = folder
+      config.logger = Logger.new(said)
+    end
+    limits = [[4, 60]]
+
+    expect(Array.new(4) { PhotoFinder::Rests.full(:one, limits) }.map(&:nil?)).to eq([true, true, true, false])
+    PhotoFinder::Rests.keep('cup', [1], 60)
+    expect(PhotoFinder::Rests.kept('cup')).to eq([1])
+    expect(said.string.scan('the store:').size).to eq(1)
+  end
+
   it 'cleans only the files of its own' do
     store = PhotoFinder::Store::Files.new(folder)
     store.write('a', 1)

@@ -2,7 +2,7 @@
 
 module PhotoFinder
   # What is known of the banks between the requests: how many went to one in its window of time, which rests and till when, what
-  # it answered last. While the store does not answer the banks are asked without it.
+  # it answered last. While the store does not answer, the memory of the process stands for it, see Configuration#with_store.
   module Rests
     PREFIX = 'photo_finder'
     SLOW = 60
@@ -91,11 +91,6 @@ module PhotoFinder
     def keep(name, rows, seconds) = store { _1.write(answer(name), JSON.generate(rows), expires_in: seconds) }
     def answer(name) = "#{PREFIX}:answer:#{Digest::SHA256.hexdigest(name)}"
 
-    def store
-      yield PhotoFinder.config.store
-    rescue StandardError => e
-      PhotoFinder.log(:warn, "the store: #{e.class}")
-      nil
-    end
+    def store(&) = PhotoFinder.config.with_store(&)
   end
 end

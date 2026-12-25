@@ -5,6 +5,9 @@ require 'logger'
 module PhotoFinder
   # What the application sets; every setting has a value that works without it.
   class Configuration
+    # seconds till a store that failed is tried again
+    AGAIN = 60
+
     # keys: { 'PIXABAY_API_KEY' => '…' }, looked at first; then key_store; then the environment
     # key_store: an object with read(name), write(name, value) and delete(name)
     # store: the answers of the banks kept for a day and the rests of the banks: read(key), write(key, value, expires_in:),
@@ -50,6 +53,21 @@ module PhotoFinder
       @store || @lock.synchronize { @store ||= folder ? Store::Files.new(folder) : Store::Memory.new }
     end
 
+    # The block is given the store. One that fails — a folder that cannot be written, a cache that is down — is told of once, and
+    # the memory of the process is taken for a minute instead: the limits of the banks are kept all the same.
+    def with_store(&)
+      return yield(spare) if @broken && PhotoFinder.now < @broken
+
+      begin
+        yield store
+      rescue StandardError => e
+        PhotoFinder.log(:warn, "the store: #{e.class}, the memory of the process is taken instead") unless @told
+        @told = true
+        @broken = PhotoFinder.now + AGAIN
+        yield(spare)
+      end
+    end
+
     # The sight, when it is on and ready.
     def eyes
       wanted = sight.nil? ? ENV['PHOTO_FINDER_SIGHT'] == '1' : sight
@@ -69,6 +87,8 @@ module PhotoFinder
     end
 
     private
+
+    def spare = @lock.synchronize { @spare ||= Store::Memory.new }
 
     def stored(name)
       key_store&.read(name)

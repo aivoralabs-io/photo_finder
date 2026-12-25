@@ -29,7 +29,8 @@ module PhotoFinder
       'onnx/text_model_quantized.onnx' => [111_475_220, 'ad0329b1f35acc66d8953ff2559ce358da8eb0a7011794cf951523d63a4dbce2'],
       'onnx/vision_model_quantized.onnx' => [99_499_129, 'ef14a954f3d57e1806666432bd9785004c1dc27100aa260eee0cb0f10a5de058']
     }.freeze
-    GEMS = { 'onnxruntime' => '0.11.9', 'tokenizers' => '0.7.0' }.freeze
+    # the last tokenizers for Ruby 3.2 is an older one
+    GEMS = { 'onnxruntime' => '0.11.9', 'tokenizers' => RUBY_VERSION < '3.3' ? '0.6.4' : '0.7.0' }.freeze
     # seconds for one file of the model
     FETCH = 1800
 
