@@ -17,6 +17,7 @@ module PhotoFinder
         photo_finder convert photos --out webp --width 1600       smaller pictures of files there already
         photo_finder another photos/cup.jpg    another photo instead of this one
         photo_finder sight                     fetches all that --sight needs, 213 MB, and tries it
+        photo_finder keys --env .env           a page in the browser that gathers the keys and tries each
         photo_finder banks                     which banks are on, and which keys they need
         photo_finder clean                     throws away what it kept here for more than a day
 
@@ -39,6 +40,7 @@ module PhotoFinder
       when 'another' then another(args)
       when 'convert' then convert(args)
       when 'banks' then banks(args)
+      when 'keys' then keys(args)
       when 'clean' then clean
       when 'sight' then sight
       when '--version', '-v' then say(VERSION)

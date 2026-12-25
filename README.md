@@ -210,13 +210,65 @@ begins from nothing by itself. All settings: [configuration.rb](lib/photo_finder
 photo_finder find tasks --out photos    # every *.yml of the folder; what was found before stays
 photo_finder find --see coffee --count 15 --used used.jsonl
 photo_finder another photos/shoes.jpg   # another one instead of it
+photo_finder keys --env .env            # a page in the browser that gathers the keys, see below
 photo_finder banks                      # which banks are on and which keys they need
+photo_finder clean                      # throws away what it kept for more than a day
 photo_finder find --help
 ```
 
 `--env FILE` reads the keys from a file of lines `NAME=value`. A folder of tasks waits for the limits of the banks up to
 `--wait` 180 seconds. At the end it tells the photos, the gradients, the seconds and the requests to each bank. A site of 55
 photos took about two requests a photo, so the keys of Pixabay and Openverse together have room for up to 80 photos a minute.
+
+## The keys
+
+No key is needed to begin, but with those of Pixabay and Openverse far more is found. A page gathers them one bank at a time: a
+few steps, a button to the page of the bank, *Paste and save*, and a small real request tells at once whether the key works. A
+bank may be ignored, and taken back. The page is in English and Ukrainian, by the language of the browser.
+
+**On your computer**
+
+```sh
+photo_finder keys --env .env
+```
+
+It opens in the browser, listens on 127.0.0.1 only and lets in whoever opens its address first, once. The keys go into the file
+named, the other lines stay as they are, and the file is made readable for you alone. Ctrl+C when done.
+
+**In an application of Rails**
+
+```ruby
+# config/routes.rb
+mount PhotoFinder::Engine => '/photo_finder'
+
+# config/initializers/photo_finder.rb
+PhotoFinder.configure do |config|
+  config.key_store = PhotoKeys.new                               # read(name), write(name, value), delete(name)
+  config.authenticate { |request| Admin.enters?(request) }       # who may open the page
+  config.on_attention { |banks| AdminMailer.keys(banks.map(&:title)).deliver_later }
+end
+```
+
+Without `authenticate` the page is a 404 and the log says why; in production it is open over https only. A value is never sent
+back, shown or logged. Keep the keys encrypted: that is up to your store. It is asked first, then `config.keys`, then the
+environment. When it also has `ignored?(key)`, `ignore!(key)` and `unignore!(key)`, the banks that are ignored are kept there
+too, otherwise their list is written under the name `PHOTO_FINDER_IGNORED`.
+
+**The guard** looks after the start whether a person is needed: fewer than `config.enough` (2) banks of everyday things work, or
+of some bank nobody has said whether to do without it. Then it writes one line to the log with the path of the page and calls
+`on_attention`, once a week and not from each process. It asks no network and never holds or stops the start;
+`config.guard = false` turns it off. The command says the same in one line.
+
+**A page of your own** can be made of the same parts:
+
+```ruby
+bank = PhotoFinder.banks.first
+bank.fields                            # [{ name: 'PIXABAY_API_KEY', type: :key, needed: true }]
+bank.url                               # where the key is given
+bank.texts(:en)                        # { title:, purpose:, steps: [], fields: { name => title } }
+bank.check('PIXABAY_API_KEY' => key)   # :works, :refused or :no_answer; without values — those there are
+bank.register('you@site.example')      # { name => value } or nil, where bank.registers?
+```
 
 ## The banks
 

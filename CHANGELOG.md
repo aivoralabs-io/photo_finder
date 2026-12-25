@@ -14,6 +14,11 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
 - A look costs less than half of the processor's time: the threads of the model sleep while they wait for each other, they turned
   idle before, and libvips, where it is, squeezes the picture. `config.sight_threads`: 2, or 1 on a small machine. What was seen in a picture is kept for a month, in the memory and in the
   store. The small copies are fetched side by side.
+- The page of keys: `photo_finder keys` on your computer, `mount PhotoFinder::Engine` in an application of Rails. It gathers the
+  keys one bank at a time, tries each, and lets a bank be ignored. In English and Ukrainian.
+- The guard: after the start it tells once, in the log and by `config.on_attention`, that keys are missing.
+- `config.key_store` is asked before `config.keys`; a refused key is told from a bank that does not answer; `Bank#check`,
+  `#fields`, `#texts`, `#url` and `#register` for a page of your own. `photo_finder clean`.
 - `config.glances` is now 12, it was 20.
 - The sight installs itself on Ruby 3.2 too: the version of `tokenizers` asked for did not exist for it. The CI installs the gems
   of the sight on a clean Ruby 3.2 and 4.0.

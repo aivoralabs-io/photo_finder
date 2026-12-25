@@ -160,3 +160,4 @@ require_relative 'photo_finder/looking'
 require_relative 'photo_finder/finder'
 require_relative 'photo_finder/batch'
 require_relative 'photo_finder/many'
+require_relative 'photo_finder/engine' if defined?(Rails::Engine)
