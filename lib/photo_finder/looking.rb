@@ -29,7 +29,9 @@ module PhotoFinder
 
     def look_at(photos)
       photos = photos.reject { @verdicts.key?(_1.name) || @failed.include?(_1.name) || avoided?(_1) || @used.include?(_1.name) }
-      photos.first(PhotoFinder.config.glances).each_slice(AT_ONCE) do |some|
+      # no more than half of them for one search: the words of the neighbours need theirs
+      most = PhotoFinder.config.glances
+      photos.first([most - @verdicts.size, (most / 2.0).ceil].min.clamp(0..)).each_slice(AT_ONCE) do |some|
         glances(some).each { |photo, vector| judge(photo, vector) }
         break if @verdicts.any? { |_, verdict| verdict.kind == :shows }
       end

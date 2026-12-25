@@ -158,11 +158,11 @@ bundle exec photo_finder sight
 What makes a thing this one — *rubber* boots, a *tall* glass, a *woman* — is asked for itself: the picture must be nearer to your
 words than to the same words with the opposite. The usual opposites are known, `opposites:` in the task tells your own, and
 `opposites: { old: [] }` takes one away. The pictures are looked at three at a time, the likeliest first, no more than
-`config.glances` (9) for one search, till one surely shows the thing.
+`config.glances` (12) for a task, till one surely shows the thing.
 
 `about['sure']` tells whether it does, `about['doubt']` why not (*not seen: rubber*), `about['sight']` how near it is, -1 to 1:
 look at those that are not sure. It takes some 0.5 GB of memory and a few looks for a photo, each a fraction of a second of one
-processor, two or three times less with libvips than without; what was seen is kept in your store for a month. An object of your own with `picture(bytes)` and `words(text)`, both giving a unit
+processor, less with libvips than without; `config.sight_threads` (2, or 1 on a small machine) says how many threads look at one picture; what was seen is kept in your store for a month. An object of your own with `picture(bytes)` and `words(text)`, both giving a unit
 vector, may take its place: `PhotoFinder.sight = MySight.new`.
 
 ### When the banks have no room

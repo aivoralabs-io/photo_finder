@@ -11,10 +11,10 @@ The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
   and a woman, young and old, a person in a workshop and just a person. `opposites:` of the task tells your own. What is not
   seen makes the photo doubtful.
 - `about['doubt']`: why it is not sure, in a few words.
-- A look costs less than half of the processor's time: each model runs in one thread, since two waited for each other by turning
-  idle, and libvips, where it is, squeezes the picture. What was seen in a picture is kept for a month, in the memory and in the
+- A look costs less than half of the processor's time: the threads of the model sleep while they wait for each other, they turned
+  idle before, and libvips, where it is, squeezes the picture. `config.sight_threads`: 2, or 1 on a small machine. What was seen in a picture is kept for a month, in the memory and in the
   store. The small copies are fetched side by side.
-- `config.glances` is now of one search, 9; it was 20 of a task.
+- `config.glances` is now 12, it was 20.
 - The sight installs itself on Ruby 3.2 too: the version of `tokenizers` asked for did not exist for it. The CI installs the gems
   of the sight on a clean Ruby 3.2 and 4.0.
 - A store that cannot be written is told of once, and the memory of the process is taken instead: the limits of the banks are

@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require 'digest'
-require 'etc'
 require 'fileutils'
 
 module PhotoFinder
@@ -157,8 +156,9 @@ module PhotoFinder
     FILL = 1
 
     def initialize(folder)
-      # one thread each: two wait for one another by turning idle, which takes twice the time of the processor
-      threads = { intra_op_num_threads: 1 }
+      # threads that wait for one another must sleep: turning idle they take twice the time of the processor
+      threads = { intra_op_num_threads: PhotoFinder.config.sight_threads,
+                  session_config_entries: { 'session.intra_op.allow_spinning' => '0' } }
       @eye = OnnxRuntime::Model.new(File.join(folder, 'onnx/vision_model_quantized.onnx'), **threads)
       @reader = OnnxRuntime::Model.new(File.join(folder, 'onnx/text_model_quantized.onnx'), **threads)
       @pieces = Tokenizers.from_file(File.join(folder, 'tokenizer.json'))
