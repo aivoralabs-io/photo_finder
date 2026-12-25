@@ -107,6 +107,9 @@ module PhotoFinder
 
           PhotoFinder.log(:warn, "the sight needs the gem #{name} #{version}, it is being installed")
           Gem.install(name, version)
+          # the list of the gems was read before
+          Gem.refresh
+          gem(name, version)
           require name
         end
         require_relative 'squeeze'

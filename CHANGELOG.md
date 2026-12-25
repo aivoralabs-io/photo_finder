@@ -3,7 +3,7 @@
 The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
-## 0.3.0 - unreleased
+## 0.3.0 - 2026-12-25
 
 - Old pictures — scans, prints, black and white photos, those made before 1990 — lose to any photo of today, unless the task
   asks for old ones (`old`, `vintage`…, `kind: history`). That a photo has no colour is seen by its small copy.
