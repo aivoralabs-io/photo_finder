@@ -3,6 +3,21 @@
 The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 0.5.0 - unreleased
+
+- `country:` of a task and `config.countries`: photos whose source names the country come first, asked with its name; those that
+  name another country do not come; one that names none is never sure. The gem brings the names of the countries. Only the words
+  of the source and the place of shooting are asked, never a face, a skin or a look.
+- A people named in `not` is looked for in the words of the source only, and no more in the picture.
+- `Photo#place` and `about['place']`: the place of shooting, from GBIF, NASA, Smithsonian and Europeana.
+- `must_show: person`: somebody must be seen on the picture, or named by the source when there is no sight; where it is not sure
+  the photo is in doubt.
+- `not_said:`: words the source may not have, never compared with the picture.
+- `not_seen:`: strange things and your own ones; a picture nearer to a strange one is taken last and is never sure.
+- `config.check` may take the task as the third argument, and answer with the reason of a refusal.
+- `about['country']`, `about['country_by']` (the words that name it) and `about['counts']`: how many photos were passed by, and why.
+- `--country` and `--must-show` of the command.
+
 ## 0.4.0 - 2026-12-26
 
 - The sight chooses, and not only refuses: the likeliest pictures are looked at three at a time, and the nearest one is taken; a

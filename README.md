@@ -57,12 +57,59 @@ avoid: ['https://pixabay.com/…']    # pages of photos used already
 kind: photo                         # or art | history | nature | space | silhouette, to ask the banks of it too
 credit: false                       # true: photos whose author must be named are let in
 opposites: {velcro: laces}          # with the sight: what is not to be seen instead of a word of see
+country: ukraine                    # photos of this country first, none of another one, see below
+must_show: person                   # somebody must be seen on it: a portrait of a mechanic is not one of an engine
+not_said: [soldier]                 # words the source may not have; not is compared with the picture too, this is not
+not_seen: {strange: [an american flag], own: [a room, a street]}   # with the sight, see below
 convert: webp                       # a WebP too; or {to: webp, width: 1600, quality: 82}
 colours: ['#7a5c3e']                # for the gradient
 ```
 
 Say the thing and its colour first, the place after *on*, *in*, *at* or *with*: every noun of the thing and its colour must be
 named by the bank, the place and words like *old* or *wooden* only make a photo better.
+
+### The country
+
+`country: ukraine` asks the banks with the name of the country first, then without it:
+
+1. a photo whose source names the country comes before all others, and `about['country']` says so;
+2. one whose source names another country does not come at all; when nothing is left, the reason of the gradient tells which;
+3. one whose source names none may come when there is nothing else, and is never `sure`: *no country is named*.
+
+**Only the words of the source are asked**: the title, the tags and `about['place']`, the place of shooting, which GBIF, NASA,
+Smithsonian and Europeana tell apart from the tags. **Nobody is ever judged by the face, the skin, the hair or the clothes**, and a
+photo proves nothing of who somebody is. A people named in `not` or `not_said` is looked for in the words of the source only, and
+`not_seen` does not take one.
+
+The gem knows the names of the countries, of their people and of the best known towns ([countries.yml](lib/photo_finder/countries.yml)),
+and you add your own, in any language:
+
+```ruby
+config.countries = { 'ukraine' => { towns: %w[drohobych kosiv], uk: %w[Україна Львів] },   # or just a list
+                     'atlantis' => %w[atlantis poseidonis] }                               # one more country
+```
+
+A country named in the words of the task itself counts for nothing: *french fries* are of anywhere. Such a search
+takes about three times as many requests as one without a country; one without it costs what it did.
+
+### What must be on it, and what must not
+
+With [the sight](#the-sight) `must_show: person` looks whether somebody is on the picture: one with nobody does not come, one where
+it is not sure is in doubt. Without the sight the source must name a person.
+
+`not_seen` compares the picture with two lists, what is strange and what may be there. One nearer to a strange thing than to all of
+your own (to any strange thing, without `own`) is left for the very end, is never `sure`, and its `doubt` says *seems to show: an
+american flag*. It is for signs, streets, uniforms, money — things, not people. This is a doubt and not a refusal on purpose:
+measured on 130 pictures only, two of three strange things were seen, banknotes the best, foreign letters and flags half of the time.
+
+### Why this one
+
+`about` tells enough to judge a run by it: `country` and `country_by`, the words of the source that name it (`["lviv"]`); `place`;
+`sure` and `doubt`; and `counts`, how many photos met on the way were passed by or put off, and why, in a gradient too:
+
+```json
+{"another country is named": 14, "no country is named": 31, "nobody is seen on it": 5, "a word that is not wanted": 2}
+```
 
 ## In Ruby
 
@@ -196,7 +243,8 @@ PhotoFinder.configure do |config|
   config.exclude = %w[cigarette alcohol]         # words no photo may have
   config.limits = { pixabay: [[50, 60]] }        # requests, seconds: your own limit of a bank
   config.user_agent = 'my-shop/1.0 (+https://…)' # how you call yourself to the banks
-  config.check = ->(bytes, extension) { true }   # look at the file yourself; false: the next one
+  config.countries = { 'ukraine' => %w[drohobych] }                 # more names of countries and towns
+  config.check = ->(bytes, extension, task) { true }   # look at the file yourself; false or 'the reason': the next one
 end
 ```
 
