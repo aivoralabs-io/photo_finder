@@ -8,6 +8,7 @@ Finds a free photo of a thing: a task in, the raw file of a picture out, always.
   cream. A doubtful one gives way to the next, a broken or small file too.
 - **Author, licence and page** are written beside every photo. By default only photos that need no credit are taken.
 - **The limits of the banks are kept.** The load is spread over them; a bank without a key, over its limit or down is passed by.
+- **Photos of your own first**: [your library or another bank](docs/custom_sources.md) is a class with one method.
 - **Never empty hands**: when nothing is found, a calm gradient of the same shape and size, with the reason.
 - **A small WebP when you ask for it**, in the same call: `convert: :webp`. Without it the file is as the bank gave it.
 - Plain Ruby, no Rails; libvips is needed only to convert. Files are downloaded over https only, from public addresses only.
@@ -233,6 +234,19 @@ end
 (Count the tries in a job of your own: a bank may be down for long.) `later?` without `wait` means that a bank was down, refused
 its key, or that no bank is on.
 
+### Photos of your own
+
+Your library, a folder or a bank the gem does not know is one class with `search`, asked before our banks, or after them:
+
+```ruby
+PhotoFinder.config.sources.register(:my_library, MyLibrary.new, priority: 10, checked: true)   # the banks have 0
+PhotoFinder.config.sources.prioritize(:wikimedia, 5)
+PhotoFinder.config.sources.off(:nasa)
+```
+
+The next ones are asked only when those before have too few good photos. A source that fails or is silent never breaks the search.
+How to write, connect, test and share one: [docs/custom_sources.md](docs/custom_sources.md).
+
 ### Settings
 
 ```ruby
@@ -452,7 +466,8 @@ Silhouettes of animals and plants: ask for a `silhouette of a wolf`. No key.
 ### Why not the others
 
 **Unsplash** by its API wants the photos shown from its own addresses, with a credit; **Pexels** gives out no new keys at present;
-**Coverr** has videos, not photos. So they are not here. A bank of your own is a class:
+**Coverr** has videos, not photos. So they are not here. For photos of your own see [sources of your
+own](docs/custom_sources.md); a class of the same kind as our banks, for an API with JSON and limits, may take a place among them:
 
 ```ruby
 class Shelf < PhotoFinder::Bank
