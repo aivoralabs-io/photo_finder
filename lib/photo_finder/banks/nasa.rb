@@ -16,7 +16,7 @@ module PhotoFinder
           photo(url: https(file['href']), thumb: https(small['href']), width: file['width'], height: file['height'],
                 author: told['photographer'] || 'NASA', licence: 'nasa',
                 credit: 'NASA', page: "https://images.nasa.gov/details/#{told['nasa_id']}",
-                about: text(told['title'], told['keywords']))
+                about: text(told['title'], told['keywords']), place: told['location'])
         end
       end
     end

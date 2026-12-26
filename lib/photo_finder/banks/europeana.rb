@@ -18,7 +18,8 @@ module PhotoFinder
           author = Array(one['dcCreatorLangAware'].to_h['en'] || one['dcCreator']).first || Array(one['dataProvider']).first
           photo(url: https(url), thumb: Array(one['edmPreview']).first, author: author,
                 licence: licence_by(Array(one['rights']).first), page: "https://www.europeana.eu/item#{one['id']}",
-                about: text(one['title'], one.dig('dcTitleLangAware', 'en'), one.dig('edmConceptPrefLabelLangAware', 'en')))
+                about: text(one['title'], one.dig('dcTitleLangAware', 'en'), one.dig('edmConceptPrefLabelLangAware', 'en')),
+                place: text(one['edmPlaceLabelLangAware'].to_h.values.flatten.uniq))
         end
       end
     end

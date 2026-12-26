@@ -131,17 +131,19 @@ RSpec.describe PhotoFinder::Banks do
 
   it 'reads Smithsonian with its key in a header' do
     media = { type: 'Images', idsId: 'X-1', guid: 'https://img.test/x', usage: { access: 'CC0' }, resources: [{ label: 'High-resolution JPEG', width: 7037, height: 4344 }] }
-    free = { title: 'Flower farm', content: { descriptiveNonRepeating: { data_source: 'Smithsonian Libraries', online_media: { media: [media] } } } }
+    free = { title: 'Flower farm', content: { indexedStructured: { place: ['Oregon', 'United States'] }, descriptiveNonRepeating: { data_source: 'Smithsonian Libraries', online_media: { media: [media] } } } }
     other = { title: 'Not free', content: { descriptiveNonRepeating: { online_media: { media: [media.merge(usage: { access: 'Usage conditions apply' })] } } } }
     answers(/api\.si\.edu/, { response: { rows: [free, other] } })
 
+    expect(photo(:smithsonian).place).to eq('Oregon, United States')
     expect(told(photo(:smithsonian))).to eq(bank: 'smithsonian', width: 7037, height: 4344, author: 'Smithsonian Libraries', licence: 'cc0', page: 'https://img.test/x')
     expect(WebMock).to have_requested(:get, /api\.si\.edu/).with(headers: { 'X-Api-Key' => 'smith-secret' })
   end
 
   it 'reads Europeana and Wellcome by the rights of each' do
     files
-    answers(/api\.europeana\.eu/, { items: [{ id: '/1/a', title: ['Flowers'], rights: ['http://creativecommons.org/publicdomain/zero/1.0/'], edmIsShownBy: ['http://files.test/e'], dataProvider: ['A museum'] }] })
+    answers(/api\.europeana\.eu/, { items: [{ id: '/1/a', title: ['Flowers'], rights: ['http://creativecommons.org/publicdomain/zero/1.0/'], edmPlaceLabelLangAware: { en: ['Kyiv'] }, edmIsShownBy: ['http://files.test/e'], dataProvider: ['A museum'] }] })
+    expect(photo(:europeana).place).to eq('Kyiv')
     expect(told(photo(:europeana))).to eq(bank: 'europeana', width: 1500, height: 1000, author: 'A museum', licence: 'cc0', page: 'https://www.europeana.eu/item/1/a')
 
     place = { url: 'https://files.test/w/info.json', credit: 'Wellcome Collection', license: { id: 'cc-by' }, locationType: { id: 'iiif-image' } }
@@ -152,12 +154,13 @@ RSpec.describe PhotoFinder::Banks do
   it 'reads NASA, which is always named, and GBIF by the licence of the photo itself' do
     files
     links = [{ href: 'https://files.test/large', width: 1920, height: 1280 }, { href: 'https://files.test/orig', width: 8256, height: 5504 }]
-    answers(/images-api\.nasa\.gov/, { collection: { items: [{ data: [{ nasa_id: 'iss071', title: 'Clouds', keywords: ['Earth'] }], links: links }] } })
+    answers(/images-api\.nasa\.gov/, { collection: { items: [{ data: [{ nasa_id: 'iss071', title: 'Clouds', keywords: ['Earth'], location: 'Kennedy Space Center' }], links: links }] } })
     space = photo(:nasa, 'planet Earth')
-    expect([space.width, space.page, space.credit, space.quiet?]).to eq([1920, 'https://images.nasa.gov/details/iss071', 'NASA', false])
+    expect([space.width, space.page, space.credit, space.quiet?, space.place]).to eq([1920, 'https://images.nasa.gov/details/iss071', 'NASA', false, 'Kennedy Space Center'])
 
     media = ->(licence) { { identifier: 'http://files.test/bird', creator: 'Uku', license: licence }.compact }
-    answers(/api\.gbif\.org/, { results: [{ key: 7, species: 'Parus major', media: [media.call('http://creativecommons.org/licenses/by-nc/4.0/'), media.call(nil), media.call('http://creativecommons.org/publicdomain/zero/1.0/')] }] })
+    answers(/api\.gbif\.org/, { results: [{ key: 7, species: 'Parus major', country: 'Norway', stateProvince: 'Troms', media: [media.call('http://creativecommons.org/licenses/by-nc/4.0/'), media.call(nil), media.call('http://creativecommons.org/publicdomain/zero/1.0/')] }] })
+    expect(photo(:gbif, 'bird Parus major').place).to eq('Troms, Norway')
     expect(told(photo(:gbif, 'bird Parus major'))).to eq(bank: 'gbif', width: 1500, height: 1000, author: 'Uku', licence: 'cc0', page: 'https://www.gbif.org/occurrence/7')
   end
 

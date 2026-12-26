@@ -17,7 +17,8 @@ module PhotoFinder
 
             photo(url: https(media['identifier']), author: media['creator'] || media['rightsHolder'], licence: licence,
                   page: "https://www.gbif.org/occurrence/#{one['key']}",
-                  about: text(one.values_at('species', 'vernacularName', 'genus'), media['title']))
+                  about: text(one.values_at('species', 'vernacularName', 'genus'), media['title']),
+                  place: text(one.values_at('locality', 'stateProvince', 'country')))
           end
         end
       end

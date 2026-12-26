@@ -21,7 +21,8 @@ module PhotoFinder
           address = "https://ids.si.edu/ids/deliveryService?id=#{media['idsId']}"
           photo(url: "#{address}&max=2000", thumb: "#{address}&max=400", width: file['width'], height: file['height'],
                 author: told['data_source'], licence: 'cc0', page: told['record_link'] || media['guid'],
-                about: text(row['title'], media['altTextAccessibility'], row.dig('content', 'indexedStructured', 'topic')))
+                about: text(row['title'], media['altTextAccessibility'], row.dig('content', 'indexedStructured', 'topic')),
+                place: text(row.dig('content', 'indexedStructured', 'place')))
         end
       end
     end
