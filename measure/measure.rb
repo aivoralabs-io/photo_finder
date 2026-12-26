@@ -90,12 +90,14 @@ before = File.exist?(File.join(out, "#{name}.json")) ? JSON.parse(File.read(File
 used = PhotoFinder::Used.new
 sure = {}
 doubt = {}
+counts = Hash.new(0)
 began = PhotoFinder.now
 worked = Process.clock_gettime(Process::CLOCK_PROCESS_CPUTIME_ID)
 rows = YAML.load_file(tasks_path).map do |ident, told|
   result = PhotoFinder.find(told.merge('ident' => ident), used: used, patience: 3600)
   sure[ident] = result.about['sure']
   doubt[ident] = result.about['doubt']
+  result.about.fetch('counts', {}).each { |why, count| counts[why] += count }
   photos = result.placeholder? ? [] : [result.about.merge('thumb' => nil), *result.spares].map { PhotoFinder::Photo.of(_1) }
   photos.first&.thumb = SMALLER[photos.first.page]
   [ident, PhotoFinder::Task.new(told.merge('ident' => ident)), photos,
@@ -113,6 +115,7 @@ rows.each do |ident, _, photos, verdict|
 end
 requests = PhotoFinder::Banks.requests
 puts("requests: #{requests.values.sum}, #{(requests.values.sum / rows.size.to_f).round(2)} a photo (#{requests.inspect})")
+puts(counts.map { |why, count| "#{why}: #{count}" }.join(', '))
 puts(rows.map(&:last).tally.sort.map { |verdict, count| "#{verdict}: #{count}" }.join(', '))
 File.write(File.join(out, "#{name}.json"), JSON.pretty_generate(rows.to_h { |ident, _, photos, _| [ident, photos.first&.page] }))
 File.write(File.join(out, "#{name}-photos.json"), JSON.generate(rows.to_h do |ident, _, photos, said|
