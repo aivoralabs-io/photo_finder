@@ -10,7 +10,10 @@ module PhotoFinder
 
     SPARES = 5
     # what is counted by its own words, the rest is a file that is no good
-    COUNTED = ['nobody is seen on it', 'not looked at', 'looks like one used already', 'refused by the check'].freeze
+    COUNTED = ['nobody is seen on it', 'not looked at', 'looks like one used already', 'refused by the check', 'banned',
+               Sources::Entry::NOT_GIVEN].freeze
+    # what the source of a photo is not told: it said so itself, or the photo may come yet
+    UNTOLD = [NOWHERE, Sources::Entry::NOT_GIVEN, 'banned', 'not looked at'].freeze
     # a file is of the size told, or nearly
     TOLD = 0.9
     # photos so near to the best one are as good, and any of them may be taken
@@ -38,11 +41,7 @@ module PhotoFinder
     # and there will be room by then, nil is given back, and wait says in how many seconds to call again.
     def call(spares: [], patience: 0)
       searches(spares, patience) do |photos, all, last|
-        result = if last
-                   first_good(photos, all, last: true)
-                 else
-                   @eyes ? by_sight(photos, all) : first_good(picked(photos, all), all)
-                 end
+        result = vouched(photos, all) || chosen(photos, all, last)
         return result if result
       end
       gradient unless worth?(patience)
@@ -63,7 +62,22 @@ module PhotoFinder
       []
     end
 
+    # The bytes of the small copy of a photo; nil — it has none.
+    def self.small(photo)
+      small = PhotoFinder.config.sources[photo.source]&.small(photo)
+      return small if small
+      return Hosts.new.download(photo.thumb, small: true) if photo.thumb
+
+      File.binread(photo.path) if photo.path
+    end
+
     private
+
+    def chosen(photos, all, last)
+      return first_good(photos, all, last: true) if last
+
+      @eyes ? by_sight(photos, all) : first_good(picked(photos, all), all)
+    end
 
     # What to try, list by list: the spares, the library, for each of the words what is good at the banks, asked one after
     # another till one has it, first with the name of the country, when the task has one; at the end those that will do, of all
@@ -91,15 +105,22 @@ module PhotoFinder
     # For each of the words what the banks have; the block is given what is good and all there is. The photos found, all.
     # country: only those whose source names it, asked with its name.
     def asked(country = nil)
+      enough = PhotoFinder.config.sources.enough
+      one = enough < 2
       @task.phrases.each_with_index.flat_map do |words, i|
         @asking = i
         found = []
-        answers([words, country].compact.join(' ')) do |photos|
+        good = []
+        shown = true
+        answers(words, country) do |photos|
           photos = photos.select { here?(_1) } if country
           found = judged(found + photos) { score(_1, words) }
           good = found.select { _1.score >= Words::GOOD && !aged?(_1) }
-          yield good, found if good.any? || (@eyes && found.any?)
+          shown = good.size >= [enough, 1].max
+          yield good, found if shown || (one && @eyes && found.any?)
         end
+        # fewer than wanted, and nobody else to ask
+        yield good, found if !one && !shown && found.any? && (good.any? || @eyes)
         found
       end
     end
@@ -143,12 +164,12 @@ module PhotoFinder
     end
 
     # The photos of each bank asked that fit the task.
-    def answers(words)
-      if Banks.groups(words, kind: @task.kind).empty?
+    def answers(words, country)
+      if Banks.groups([words, country].compact.join(' '), kind: @task.kind).empty?
         @later = true
         @wrong << 'no bank is on'
       end
-      Banks.each_answer(words, @task) do |photos, error|
+      Banks.each_answer(words, @task, country) do |photos, error|
         if error
           busy!(error) if error.is_a?(Busy)
           @wrong << error.message
@@ -180,17 +201,37 @@ module PhotoFinder
     def refused?(photo)
       return count!('a word that is not wanted', photo) if Words.names?(photo.about, unwanted)
       return true if abroad?(photo)
-      return false if @eyes || @task.must_show.nil? || Words.somebody?(photo.about)
+      return count!('its source says who is on it', photo) if [photo.person, @task.person].compact.uniq.size > 1
+      return false if @eyes || @task.must_show.nil? || photo.person || Words.somebody?(photo.about)
 
       count!('nobody is named', photo)
     end
 
     def fits?(photo)
-      photo.width.to_i >= @task.min_width && photo.height.to_i >= @task.min_height && @task.shaped?(photo.width, photo.height) &&
-        (photo.quiet? || (@task.credit? && photo.captioned?)) && !avoided?(photo) && !refused?(photo)
+      sized = photo.width.to_i >= @task.min_width && photo.height.to_i >= @task.min_height &&
+              @task.shaped?(photo.width, photo.height)
+      free = photo.quiet? || (@task.credit? && photo.captioned?)
+      return sized && free && !avoided?(photo) && !refused?(photo) unless photo.source
+
+      # the author of a source is told why
+      return !count!('of another size or shape', photo) unless sized
+      return !count!('its licence does not let it', photo) unless free
+
+      !avoided?(photo) && !refused?(photo)
     end
 
-    def avoided?(photo) = [photo.page, photo.url, photo.path].compact.any? { @avoid.include?(_1) }
+    def avoided?(photo)
+      [photo.page, photo.url, photo.path, photo.name].compact.any? { @avoid.include?(_1) } ||
+        (banned?(photo) && count!('banned', photo))
+    end
+
+    # Whether a source of the application has forbidden it, wherever it is from.
+    def banned?(photo)
+      [photo.page, photo.url, photo.path].compact.any? { banned[:names].include?(_1) } || banned_look?(photo.look)
+    end
+
+    def banned_look?(look) = !look.nil? && banned[:looks].any? { Look.alike?(look, _1) }
+    def banned = @banned ||= PhotoFinder.config.sources.banned
 
     # The first whose file is good; the others of all are its spares.
     def first_good(photos, all, last: false)
@@ -202,18 +243,19 @@ module PhotoFinder
 
           proven!(photo, small(photo))
 
-          body = photo.path ? File.binread(photo.path) : @hosts.download(photo.url)
+          body = whole(photo)
           picture = checked(body)
           next unless small(photo) || seen?(photo, body, last)
 
           proven!(photo, body)
+          source(photo)&.take!(photo, @task)
         rescue Error, SystemCallError => e
           refuse!(photo, e)
           next
         end
         spares = all.reject { @used.include?(_1.name) || @failed.include?(_1.name) || avoided?(_1) }.first(SPARES)
         about = { **told(photo), 'spares' => spares.map(&:row) }
-        @used.keep!(about.slice('page', 'url', 'path', 'author', 'about', 'look').compact)
+        @used.keep!(about.slice('page', 'url', 'path', 'source', 'id', 'author', 'about', 'look').compact)
         return result(body, picture, about)
       end
       nil
@@ -222,19 +264,35 @@ module PhotoFinder
     def refuse!(photo, error)
       @used.free!(photo.name)
       @failed << photo.name
-      busy!(error) if error.is_a?(Busy)
+      busy!(error) if error.is_a?(Busy) && source(photo).nil?
       message = error.is_a?(Error) ? error.message : error.class.to_s
       count!(COUNTED.find { message.start_with?(_1) } || 'no good file', photo)
       @wrong << "#{photo.name}: #{message}"
     end
 
-    # Why photos were passed by, each photo once for a reason; for about.
-    def count!(why, photo) = @counts[why].add(photo.name) && true
+    # Why photos were passed by, each photo once for a reason; for about. The source of the photo is told too.
+    def count!(why, photo)
+      new = @counts[why].add?(photo.name)
+      source(photo)&.refused(photo, @task, why) if new && !UNTOLD.include?(why)
+      true
+    end
+
+    def source(photo) = PhotoFinder.config.sources[photo.source]
+
+    # The file: from its source, of the library, or by its address.
+    def whole(photo)
+      body = source(photo)&.file(photo)
+      return body if body
+      return File.binread(photo.path) if photo.path
+      raise Error, "#{photo.source}: no way to its file" if photo.source && photo.url.nil?
+
+      @hosts.download(photo.url)
+    end
 
     # The small copy the bank has, to look at before the file; nil — there is none, or it does not come.
     def small(photo)
       @small.fetch(photo.name) do
-        @small[photo.name] = (@hosts.download(photo.thumb, small: true) if photo.thumb)
+        @small[photo.name] = source(photo)&.small(photo) || (@hosts.download(photo.thumb, small: true) if photo.thumb)
       rescue Error
         @small[photo.name] = nil
       end
@@ -252,6 +310,7 @@ module PhotoFinder
         @used.free!(photo.name)
         return false
       end
+      raise Error, 'banned' if banned_look?(photo.look)
       return true if (photo.look || @vectors[photo.name]).nil? || @used.take!(photo, look: photo.look, eye: @vectors[photo.name])
 
       raise Error, 'looks like one used already'
@@ -262,7 +321,8 @@ module PhotoFinder
         'licence' => photo.licence, 'credit' => photo.credit, 'about' => photo.about.to_s[0, 300], 'score' => photo.score,
         'sure' => (photo.sure && settled?(photo)) || false, 'doubt' => doubt(photo), 'sight' => photo.sight,
         'place' => photo.place, 'country' => (@country if here?(photo)),
-        'country_by' => (countries(photo)[@country] if here?(photo)), 'look' => photo.look&.to_s(16) }
+        'country_by' => (countries(photo)[@country] if here?(photo)), 'source' => photo.source, 'id' => photo.id,
+        'checked' => photo.checked || nil, 'look' => photo.look&.to_s(16) }
     end
 
     def checked(body)

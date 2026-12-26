@@ -63,8 +63,10 @@ module PhotoFinder
       result = finder.call(patience: @ends - PhotoFinder.now)
       return Done.new(ident: ident, wait: finder.wait) unless result
 
-      result = Convert.result(result, @convert || task.convert)
-      Done.new(ident: ident, path: result.write(@out), result: result)
+      PhotoFinder.given(result) do
+        result = Convert.result(result, @convert || task.convert)
+        Done.new(ident: ident, path: result.write(@out), result: result)
+      end
     rescue Error, SystemCallError => e
       Done.new(ident: ident, error: e.message)
     end

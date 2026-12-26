@@ -15,6 +15,19 @@ module PhotoFinder
 
     private
 
+    # Those a person looked at, when their words fit: the model is not asked.
+    def vouched(photos, all)
+      good = photos.select { _1.checked && _1.score.to_f >= Words::GOOD && !@verdicts.key?(_1.name) }
+      return if good.empty?
+
+      good.each do |photo|
+        thing = score(photo, @task.see) >= Words::GOOD
+        photo.sure = thing
+        photo.doubt = thing ? nil : 'a neighbour'
+      end
+      first_good(picked(good, all), all)
+    end
+
     # photos: the good ones by their words; all: all there are so far.
     def by_sight(photos, all)
       rest = ordered((all - photos).reject { aged?(_1) })
@@ -88,6 +101,7 @@ module PhotoFinder
     # A photo that comes to be taken without a look, when the task asks for what only a look can tell.
     def proven!(photo, bytes)
       return unless @judge&.strict? && bytes && @vectors[photo.name].nil?
+      return if photo.checked && photo.person && @task.not_seen['strange'].empty?
       raise Error, 'not looked at' if (@late += 1) > PhotoFinder.config.glances
 
       vector = begin
@@ -100,7 +114,9 @@ module PhotoFinder
       return unless vector
 
       nobody = @judge.somebody!(vector)
-      photo.doubt = @judge.strange(vector) || nobody || photo.doubt
+      wrong = @judge.strange(vector) || nobody or return
+      photo.doubt = wrong
+      photo.sure = false
     end
 
     # [[photo, its vector or nil]]; the vectors are kept, for the same photos come for the like tasks.
@@ -125,7 +141,7 @@ module PhotoFinder
       Array.new([THREADS, photos.size].min) do
         Thread.new do
           while (photo = queue.pop)
-            bytes = Banks.wrapped { photo.path && photo.thumb.nil? ? file(photo) : small(photo) }
+            bytes = Banks.wrapped { copy(photo) }
             lock.synchronize { found[photo] = bytes }
           end
         end
@@ -133,9 +149,12 @@ module PhotoFinder
       photos.map { [_1, found[_1]] }
     end
 
-    def file(photo)
-      File.binread(photo.path)
-    rescue SystemCallError
+    # What there is to look at without loading the whole file from a host.
+    def copy(photo)
+      return whole(photo) if photo.path && photo.thumb.nil? && photo.source.nil?
+
+      small(photo) || (whole(photo) if photo.source && photo.url.nil?)
+    rescue Error, SystemCallError
       nil
     end
 

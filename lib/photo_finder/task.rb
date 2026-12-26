@@ -80,6 +80,14 @@ module PhotoFinder
     def without(pages) = Task.new(to_h.merge('avoid' => (avoid + pages.compact).uniq))
 
     def unwanted = @not
+
+    # Whether somebody is to be on it: true, false — nobody; nil — it is all the same.
+    def person
+      return true if must_show == 'person'
+
+      false if (@not + @not_said).any? { %w[person persons people human].include?(_1.downcase) }
+    end
+
     def credit? = @credit
     def phrases = [see, *neighbours]
 

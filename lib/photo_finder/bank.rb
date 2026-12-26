@@ -100,8 +100,15 @@ module PhotoFinder
     def registers? = false
     def register(_email) = nil
 
-    # What the bank has for the words, kept as long as it asks.
-    def photos(words, task)
+    # Of the tier it is asked in, see Sources.
+    def priority = PhotoFinder.config.sources.priority(key)
+
+    # Seconds it is waited for; nil — as the settings say.
+    def within = nil
+
+    # What the bank has for the words, kept as long as it asks. country: only of it, a bank is asked with its name.
+    def photos(words, task, country = nil)
+      words = [words, country].compact.join(' ')
       known(words, task) || begin
         awake!
         noted { spread(measured(found(words, task))) }.tap do |list|
@@ -111,7 +118,9 @@ module PhotoFinder
     end
 
     # The answer it gave before, without a request; nil — there is none.
-    def known(words, task) = Rests.kept(kept_as(words, task))&.map { Photo.of(_1) }
+    def known(words, task, country = nil)
+      Rests.kept(kept_as([words, country].compact.join(' '), task))&.map { Photo.of(_1) }
+    end
 
     # How much of its limits is left, 0 to 1.
     def room = Rests.room(key, limited)
@@ -206,12 +215,12 @@ module PhotoFinder
     # The first few whose size is not told, by the head of the file; the rest of such are left.
     def measured(photos)
       known, unknown = photos.partition { _1.width.to_i.positive? && _1.height.to_i.positive? }
-      sized = unknown.first(MEASURED).select { |one| one.width, one.height = size(one.url) }
+      sized = unknown.first(MEASURED).select { |one| one.width, one.height = size(one) }
       photos.select { known.include?(_1) || sized.include?(_1) }
     end
 
-    def size(url)
-      head = Http.follow(url, headers: { 'Accept' => 'image/*' }, max_bytes: HEAD)
+    def size(photo)
+      head = Http.follow(photo.url, headers: { 'Accept' => 'image/*' }, max_bytes: HEAD)
       picture = Picture.read(head.body) if head.success?
       [picture.width, picture.height] if picture
     rescue Error, *Http::FAILURES

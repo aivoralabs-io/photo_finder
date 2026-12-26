@@ -23,6 +23,8 @@ module PhotoFinder
     # banks: the order in which the banks are asked, by their keys; those left out are off
     # library: a block given the task; the pictures the application has already, tried before the banks:
     #   [{ 'path' => '/…/cup.jpg', 'page' => 'https://…', 'about' => 'coffee, cup', 'author' => …, 'licence' => … }]
+    # sources: photos of your own, a library or another bank, and the order in which all are asked, see Sources:
+    #   config.sources.register(:my_library, MyLibrary.new, priority: 10)
     # countries: { 'ukraine' => { towns: %w[drohobych], uk: %w[львів] } } or { … => [words] } — by what a source names a country,
     #   beside the names the gem brings, see Countries
     # exclude: words; a photo whose title or tags have one of them is refused
@@ -43,11 +45,13 @@ module PhotoFinder
     attr_accessor :keys, :key_store, :folder, :banks, :library, :countries, :exclude, :within, :limits, :max_bytes,
                   :download_timeout, :pause, :repeats, :logger, :check, :wrap_thread, :resolver, :user_agent, :sight, :models,
                   :glances, :sight_threads, :guard, :enough, :locale
+    attr_reader :sources
     attr_writer :store, :authenticate, :on_attention
 
     def initialize
       @keys = {}
       @banks = Banks::ORDER
+      @sources = Sources.new(self)
       @exclude = []
       @countries = {}
       @within = 8

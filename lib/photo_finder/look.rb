@@ -29,8 +29,8 @@ module PhotoFinder
     def self.alike?(one, other)
       return false unless one && other
 
-      signs = (one | other).digits(2).sum
-      signs >= FEWEST && (one ^ other).digits(2).sum <= signs * ALIKE
+      signs = (one | other).to_s(2).count('1')
+      signs >= FEWEST && (one ^ other).to_s(2).count('1') <= signs * ALIKE
     end
 
     def initialize(bytes)

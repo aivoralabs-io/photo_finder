@@ -99,7 +99,7 @@ module PhotoFinder
     private
 
     def add(told)
-      name = told['page'] || told['url'] || told['path']
+      name = told['page'] || told['url'] || told['path'] || (told['id'] && "#{told['source']}:#{told['id']}")
       return unless name
 
       look = told['look']&.to_i(16)

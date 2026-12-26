@@ -64,10 +64,23 @@ module PhotoFinder
         yield finder.wait if block_given?
         sleep(finder.wait)
       end
-      result = Convert.result(result, convert)
-      result.write(out) if out
-      result
+      given(result) do
+        made = Convert.result(result, convert)
+        made.write(out) if out
+        made
+      end
     end
+
+    # Whatever is done with a photo found before it is given back: when it fails, the source the photo is of is told.
+    def given(result)
+      yield
+    rescue StandardError
+      config.sources.released(result.about)
+      raise
+    end
+
+    # The bytes of the small copy of a candidate, from its source or from its bank; nil — there is none.
+    def small(photo) = Finder.small(photo)
 
     # The photos find would try, the best first, without a download: Photo with its score and, where the bank has one, a thumb.
     # Raises Busy when there are none because the banks do not answer.
@@ -80,10 +93,14 @@ module PhotoFinder
     # there is no other, a gradient is given back and the file stays as it was.
     def another(photo, used: nil)
       about, folder = photo.is_a?(Result) ? [photo.about, nil] : Result.about(photo)
-      task = Task.new(about['task']).without([about['page'] || about['url'] || about['path']])
+      task = Task.new(about['task']).without([Photo.of(about).name])
       result = Finder.new(task, used: used).call(spares: Array(about['spares']))
-      result = Convert.result(result, about['converted'] || task.convert)
-      result.write(folder) if folder && !result.placeholder?
+      result = given(result) do
+        made = Convert.result(result, about['converted'] || task.convert)
+        made.write(folder) if folder && !made.placeholder?
+        made
+      end
+      config.sources.released(about) unless result.placeholder?
       result
     end
 
@@ -93,7 +110,7 @@ module PhotoFinder
     def find_many(task = nil, count: nil, scenes: [], out: nil, used: nil, patience: 0, convert: nil, **words)
       results = Many.new(Task.read(task || words), count: count, scenes: scenes, used: used, patience: patience,
                                                    convert: convert).call
-      results.each { _1.write(out) } if out
+      results.each { |one| given(one) { one.write(out) } } if out
       results
     end
 
@@ -122,7 +139,11 @@ module PhotoFinder
     # Whether there is libvips or cwebp here.
     def can_convert? = !Convert.tool.nil?
 
-    # The banks in the order they are asked.
+    # Tries a source of your own: { faults: [text], photos: [Photo] }, see SourceCheck.
+    #   PhotoFinder.check_source(MySource.new, see: 'cup')[:faults]
+    def check_source(source, hooks: false, **task) = SourceCheck.new(source, task, hooks: hooks).call
+
+    # The sources and the banks in the order they are asked.
     def banks = Banks.all
 
     # What is known of each bank without asking it, no value of a key in it:
@@ -154,12 +175,15 @@ require_relative 'photo_finder/rests'
 require_relative 'photo_finder/photo'
 require_relative 'photo_finder/used'
 require_relative 'photo_finder/banks'
+require_relative 'photo_finder/source'
+require_relative 'photo_finder/sources'
 require_relative 'photo_finder/configuration'
 require_relative 'photo_finder/result'
 require_relative 'photo_finder/judge'
 require_relative 'photo_finder/looking'
 require_relative 'photo_finder/at_home'
 require_relative 'photo_finder/finder'
+require_relative 'photo_finder/source_check'
 require_relative 'photo_finder/batch'
 require_relative 'photo_finder/many'
 require_relative 'photo_finder/engine' if defined?(Rails::Engine)

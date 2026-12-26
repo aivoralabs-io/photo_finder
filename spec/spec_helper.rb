@@ -69,6 +69,7 @@ end
 
 RSpec::Matchers.define_negated_matcher :not_eq, :eq
 RSpec::Matchers.define_negated_matcher :not_include, :include
+RSpec::Matchers.define_negated_matcher :not_be_later, :be_later
 
 RSpec.configure do |config|
   config.include Pictures

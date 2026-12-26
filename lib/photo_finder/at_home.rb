@@ -31,8 +31,16 @@ module PhotoFinder
         known = Countries.current
         @own_words ||= known.named([*@task.phrases, *@task.context].join(', ')) - [@country]
         # where it was taken is surer than what is said of it
-        [photo.place, photo.about].map { known.words(_1).except(*@own_words) }.find(&:any?) || {}
+        told_of(photo, known) || known.words(photo.about).except(*@own_words)
       end
+    end
+
+    # The country a source told by itself, by the words it gives for it, and the place; nil — neither names one.
+    def told_of(photo, known)
+      country = known.key(photo.country) || known.named(photo.country).first if photo.country
+      told = known.words(photo.place).except(*@own_words)
+      told = { country => photo.country_by.to_a.any? ? photo.country_by : [photo.country] }.merge(told) if country
+      told if told.any?
     end
 
     def here?(photo) = !@country.nil? && countries(photo).key?(@country)

@@ -12,7 +12,7 @@ module PhotoFinder
     def undecided = Keys.asked.select { Keys.state(_1) == :undecided }
 
     # The banks of everyday things that work now.
-    def working = Banks.all.select { _1.on? && _1.good_for.include?(:common) }
+    def working = Keys.named.select { _1.on? && _1.good_for.include?(:common) }
 
     # Those a person should look at; empty — all is well.
     def banks
