@@ -3,6 +3,20 @@
 The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 0.6.0 - 2026-12-26
+
+- Sources of your own: `config.sources.register(:my_library, MyLibrary.new, priority: 10)` adds a library, a folder or another bank,
+  a class with `search(ask)`, or a block. It may give the files itself, take part in the choice (`taken`, `released`, `refused`)
+  and tell what may never come from anywhere (`banned`). See [docs/custom_sources.md](docs/custom_sources.md).
+- Priorities, of the banks too: `config.sources.prioritize(:wikimedia, 5)`, `off`, `on`; the next tier is asked only when the one
+  before has fewer good photos than `config.sources.enough`; `config.sources.together` asks all at once.
+- `checked: true`: photos a person has looked at are not looked at by the model when their words fit; the licence, the size and the
+  country are asked as ever.
+- A source that fails or is silent is a line in the log and rests for five minutes; the search goes on.
+- `PhotoFinder.check_source` and `require 'photo_finder/rspec'` try a source; `PhotoFinder.small(photo)` gives the small copy of a
+  candidate.
+- `about['source']`, `about['id']` and `about['checked']` of a photo of a source.
+
 ## 0.5.1 - 2026-12-26
 
 - What a thing has with it is judged by the sight too: for *a shoe with a velcro strap* a laced one was sure, for all after *with*
