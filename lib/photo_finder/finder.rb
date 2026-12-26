@@ -6,8 +6,11 @@ module PhotoFinder
   # judged by what the bank says of it, its file is checked, and when it is no good the next candidate is taken.
   class Finder
     include Looking
+    include AtHome
 
     SPARES = 5
+    # what is counted by its own words, the rest is a file that is no good
+    COUNTED = ['nobody is seen on it', 'not looked at', 'looks like one used already', 'refused by the check'].freeze
     # a file is of the size told, or nearly
     TOLD = 0.9
     # photos so near to the best one are as good, and any of them may be taken
@@ -16,6 +19,7 @@ module PhotoFinder
     # used: the photos no photo of the task may be like, see Used.
     def initialize(task, used: Used.new)
       @task = task
+      @country = task.country
       @used = Used.of(used)
       @faded = Set.new
       @eyes = PhotoFinder.config.eyes
@@ -24,6 +28,8 @@ module PhotoFinder
       @verdicts = {}
       @looked = []
       @small = {}
+      @late = 0
+      @counts = Hash.new { |all, why| all[why] = Set.new }
       @avoid = task.avoid.to_set
       @hosts = Hosts.new
     end
@@ -60,25 +66,18 @@ module PhotoFinder
     private
 
     # What to try, list by list: the spares, the library, for each of the words what is good at the banks, asked one after
-    # another till one has it; at the end those that will do, of all the words, the best first, or, with the sight, those it is
-    # not sure of; and old pictures.
+    # another till one has it, first with the name of the country, when the task has one; at the end those that will do, of all
+    # the words, the best first, or, with the sight, those it is not sure of; and old pictures.
     # The second list is all that there is so far, for the spares.
-    def searches(spares, patience)
+    def searches(spares, patience, &)
       @wrong = []
       @later = false
       @waits = []
       @failed = Set.new
-      [spares.map { Photo.of(_1) }, library].each { |photos| yield photos, photos }
-      weak = @task.phrases.each_with_index.flat_map do |words, i|
-        @asking = i
-        found = []
-        answers(words) do |photos|
-          found = judged(found + photos) { score(_1, words) }
-          good = found.select { _1.score >= Words::GOOD && !aged?(_1) }
-          yield good, found if good.any? || (@eyes && found.any?)
-        end
-        found
-      end
+      weak = at_home(spares.map { Photo.of(_1) }.reject { abroad?(_1) }, &)
+      return if worth?(patience)
+
+      weak += asked(&)
       return if worth?(patience)
 
       weak = ordered(weak.uniq(&:name))
@@ -87,6 +86,22 @@ module PhotoFinder
       old = ordered(weak.select { aged?(_1) && _1.score >= Words::LEAST })
       yield unsure, weak, true if @eyes
       yield old, weak, true
+    end
+
+    # For each of the words what the banks have; the block is given what is good and all there is. The photos found, all.
+    # country: only those whose source names it, asked with its name.
+    def asked(country = nil)
+      @task.phrases.each_with_index.flat_map do |words, i|
+        @asking = i
+        found = []
+        answers([words, country].compact.join(' ')) do |photos|
+          photos = photos.select { here?(_1) } if country
+          found = judged(found + photos) { score(_1, words) }
+          good = found.select { _1.score >= Words::GOOD && !aged?(_1) }
+          yield good, found if good.any? || (@eyes && found.any?)
+        end
+        found
+      end
     end
 
     def ordered(photos) = photos.sort_by.with_index { |photo, i| [-photo.score, i] }
@@ -120,7 +135,7 @@ module PhotoFinder
 
     def library
       rows = Array(PhotoFinder.config.library&.call(@task)).map { Photo.of(_1) }
-      rows = rows.reject { |photo| Words.names?(photo.about, unwanted) }
+      rows = rows.reject { |photo| refused?(photo) }
       judged(rows) { |photo| @task.phrases.map { |words| score(photo, words) }.max }
     rescue StandardError => e
       PhotoFinder.log(:warn, "the library: #{e.class}")
@@ -159,11 +174,20 @@ module PhotoFinder
       @faded.include?(photo.name) ? [sure - Words::AGED, 0].max.round(2) : sure
     end
 
-    def unwanted = @task.unwanted + PhotoFinder.config.exclude
+    def unwanted = @unwanted ||= @task.unwanted + @task.not_said + PhotoFinder.config.exclude
+
+    # By the words of its source alone.
+    def refused?(photo)
+      return count!('a word that is not wanted', photo) if Words.names?(photo.about, unwanted)
+      return true if abroad?(photo)
+      return false if @eyes || @task.must_show.nil? || Words.somebody?(photo.about)
+
+      count!('nobody is named', photo)
+    end
 
     def fits?(photo)
       photo.width.to_i >= @task.min_width && photo.height.to_i >= @task.min_height && @task.shaped?(photo.width, photo.height) &&
-        (photo.quiet? || (@task.credit? && photo.captioned?)) && !avoided?(photo) && !Words.names?(photo.about, unwanted)
+        (photo.quiet? || (@task.credit? && photo.captioned?)) && !avoided?(photo) && !refused?(photo)
     end
 
     def avoided?(photo) = [photo.page, photo.url, photo.path].compact.any? { @avoid.include?(_1) }
@@ -176,9 +200,13 @@ module PhotoFinder
         begin
           next unless seen?(photo, small(photo), last)
 
+          proven!(photo, small(photo))
+
           body = photo.path ? File.binread(photo.path) : @hosts.download(photo.url)
           picture = checked(body)
           next unless small(photo) || seen?(photo, body, last)
+
+          proven!(photo, body)
         rescue Error, SystemCallError => e
           refuse!(photo, e)
           next
@@ -195,8 +223,13 @@ module PhotoFinder
       @used.free!(photo.name)
       @failed << photo.name
       busy!(error) if error.is_a?(Busy)
-      @wrong << "#{photo.name}: #{error.is_a?(Error) ? error.message : error.class}"
+      message = error.is_a?(Error) ? error.message : error.class.to_s
+      count!(COUNTED.find { message.start_with?(_1) } || 'no good file', photo)
+      @wrong << "#{photo.name}: #{message}"
     end
+
+    # Why photos were passed by, each photo once for a reason; for about.
+    def count!(why, photo) = @counts[why].add(photo.name) && true
 
     # The small copy the bank has, to look at before the file; nil — there is none, or it does not come.
     def small(photo)
@@ -227,7 +260,9 @@ module PhotoFinder
     def told(photo)
       { 'bank' => photo.bank, 'page' => photo.page, 'url' => photo.url, 'path' => photo.path, 'author' => photo.author,
         'licence' => photo.licence, 'credit' => photo.credit, 'about' => photo.about.to_s[0, 300], 'score' => photo.score,
-        'sure' => photo.sure || false, 'doubt' => photo.doubt, 'sight' => photo.sight, 'look' => photo.look&.to_s(16) }
+        'sure' => (photo.sure && settled?(photo)) || false, 'doubt' => doubt(photo), 'sight' => photo.sight,
+        'place' => photo.place, 'country' => (@country if here?(photo)),
+        'country_by' => (countries(photo)[@country] if here?(photo)), 'look' => photo.look&.to_s(16) }
     end
 
     def checked(body)
@@ -239,15 +274,26 @@ module PhotoFinder
       end
       raise Error, "a file of #{picture.width}x#{picture.height}, of another shape" unless @task.shaped?(picture.width,
                                                                                                          picture.height)
-      raise Error, 'refused by the check' if PhotoFinder.config.check && !PhotoFinder.config.check.call(body, picture.extension)
 
+      asked!(body, picture.extension)
       picture
+    end
+
+    # The check of the application: false or the reason in words — no.
+    def asked!(body, extension)
+      check = PhotoFinder.config.check or return
+      takes = (check.respond_to?(:parameters) ? check : check.method(:call)).parameters.map(&:first)
+      three = takes.include?(:rest) || (takes.count(:req) + takes.count(:opt)) > 2
+      answer = check.call(body, extension, *(@task if three))
+      return if answer && !answer.is_a?(String)
+
+      raise Error, answer.to_s.empty? ? 'refused by the check' : "refused by the check: #{answer}"
     end
 
     def gradient
       width, height = @task.drawn
       body = Gradient.draw(@task.ident, width: width, height: height, colours: @task.colours)
-      reason = @wrong.uniq.first(5).join('; ')
+      reason = [*elsewhere, *@wrong.uniq.first(5)].join('; ')
       reason = "no room at the banks in the time given: #{reason}" if wait
       reason = "nothing shows it: #{@task.phrases.join('; ')}" if reason.empty?
       result(body, Picture.read(body),
@@ -256,7 +302,7 @@ module PhotoFinder
 
     def result(body, picture, about)
       told = { 'words' => @task.see, 'width' => picture.width, 'height' => picture.height, 'bytes' => body.bytesize,
-               'task' => @task.to_h }.merge(about)
+               'counts' => (@counts.transform_values(&:size) if @counts.any?), 'task' => @task.to_h }.merge(about)
       Result.new(ident: @task.ident, body: body, extension: picture.extension, about: told.reject do |_, value|
         value.nil? || value == []
       end)

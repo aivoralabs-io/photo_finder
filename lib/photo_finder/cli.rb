@@ -255,6 +255,8 @@ module PhotoFinder
         all.banner = 'photo_finder find <task.yml or a folder of tasks> [options]'
         all.on('--see WORDS', 'what must be seen, in English, instead of a file') { told[:words]['see'] = _1 }
         all.on('--not WORDS', Array, 'what must not be there: jug,teapot') { told[:words]['not'] = _1 }
+        all.on('--country NAME', 'photos whose source names it first, none of another country') { told[:words]['country'] = _1 }
+        all.on('--must-show WHOM', Task::MUST_SHOW, 'person: somebody must be on it') { told[:words]['must_show'] = _1 }
         all.on('--shape SHAPE', Task::SHAPES.keys, Task::SHAPES.keys.join(' | ')) { told[:words]['shape'] = _1 }
         all.on('--min-width PIXELS', Integer) { told[:words]['min_width'] = _1 }
         all.on('--without BANKS', Array, 'banks not to be asked: openverse,nasa') { told[:without] = _1 }

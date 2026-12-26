@@ -174,6 +174,9 @@ module PhotoFinder
       end
     end
 
+    # Whether a person is named.
+    def somebody?(about) = names?(about, %w[person portrait selfie musician worker])
+
     # What must be named and what may.
     def asked(words)
       core, place = parted(split(words))

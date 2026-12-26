@@ -5,7 +5,8 @@ module PhotoFinder
   # why. The kind of a thing is seen well, so what makes it this one — rubber, tall, with velcro, grey — is asked for itself:
   # the words of the task must be nearer to the picture than the same words with the opposite.
   class Judge
-    # near: how near the picture is to the words, -1 to 1; kind: :shows, :neighbour or :doubtful; why: what is in doubt
+    # near: how near the picture is to the words, -1 to 1; kind: :shows, :neighbour, :doubtful or :strange, see not_seen;
+    # why: what is in doubt
     Verdict = Struct.new(:near, :kind, :why, keyword_init: true)
 
     # a neighbour counts a little less than the thing
@@ -39,18 +40,60 @@ module PhotoFinder
     PLACES = %w[asia asian japan japanese china chinese vietnam thailand korea india].freeze
     STREETS = ['an asian street', 'a european street'].freeze
 
+    # So near a picture must be to a word of not_seen. By the eye on 130 photos of Wikimedia: 31 of 49 with banknotes, flags and
+    # foreign letters were seen so, and 2 of 81 of streets, houses and rooms.
+    STRANGE = 0.04
+    # Somebody is seen when the picture is nearer to one of the first than to all of the second. By the eye on 2600 photos: of 270
+    # people, most of them at work, 12 were not seen so, of some 2100 pictures without anybody 2 in a hundred were taken for one.
+    PEOPLE = ['a person', 'a portrait of a person', 'people', 'a man', 'a woman', 'a child', 'a person at work',
+              'a person working with their hands', 'a man repairing something', 'a person cooking food', 'a worker in an apron',
+              'a group of people', 'a crowd', 'a seller at a market', 'a person far away'].freeze
+    NOBODY = ['an empty room', 'a landscape', 'a machine', 'a building', 'an animal', 'food on a table',
+              'an object without people', 'a car', 'a product on a white background', 'fruit', 'a printed page',
+              'a pair of shoes', 'tools', 'a frying pan', 'a desk with things on it', 'an insect'].freeze
+    # so much farther nobody is there for sure, 3 of those 270 were; between the two it is a doubt
+    EMPTY = 0.02
+
     def initialize(eyes, task, old: false)
       @eyes = eyes
       @task = task
       @old = old
     end
 
+    # Whether the task asks for what only a look can tell: must_show, not_seen.
+    def strict? = !@task.must_show.nil? || @task.not_seen['strange'].any?
+
+    # Somebody must be on it. Error — nobody is; words — it is not sure; nil — somebody is.
+    def somebody!(vector)
+      return if @task.must_show.nil?
+
+      nearer = nearest(vector, PEOPLE).first - nearest(vector, NOBODY).first
+      raise Error, 'nobody is seen on it' if nearer <= -EMPTY
+
+      'it is not sure that somebody is on it' if nearer <= 0
+    end
+
+    # What of not_seen the picture seems to show, in words; nil — nothing. Only a doubt: signs and flags are seen less surely
+    # than people are.
+    def strange(vector)
+      there, what = nearest(vector, @task.not_seen['strange'])
+      return if there.nil? || there < STRANGE
+
+      here, = nearest(vector, @task.not_seen['own'])
+      "seems to show: #{what}" if here.nil? || there > here
+    end
+
     # Of the vector of a picture; Error — it shows something else.
     def call(vector)
+      nobody = somebody!(vector)
       see = near(vector, @task.see)
       neighbour, beside = @task.neighbours.map { [near(vector, _1) - NEIGHBOUR, _1] }.max_by(&:first)
       best = [see, neighbour].compact.max
       raise Error, 'the sight sees something else' if best < Sight::OTHER || other?(vector, best)
+
+      strange = strange(vector)
+      return verdict(best, :strange, strange) if strange
+      return verdict(best, :doubtful, nobody) if nobody
 
       missing = missing(vector, @task.see) || setting(vector, see) if see >= FAR
       return verdict(see, :shows) if see >= Sight::SHOWS && missing.nil?
@@ -67,16 +110,22 @@ module PhotoFinder
 
     def near(vector, text) = Sight.near(vector, @eyes.words(text))
 
+    # [how near the nearest of the words is, which they are]
+    def nearest(vector, words) = words.map { [near(vector, _1), _1] }.max_by(&:first).to_a
+
     # It is a drawing, what must not be there, or a man instead of a woman.
     def other?(vector, best)
       drawn = @old ? [] : Sight::DRAWN
       return true if drawn.any? { near(vector, _1) > best }
-      return true if @task.unwanted.any? { |words| near(vector, words) >= [best, Sight::SHOWS].min }
+      return true if unwanted.any? { |words| near(vector, words) >= [best, Sight::SHOWS].min }
       return true if abroad?(vector)
 
       sex = person or return false
       near(vector, SEXES[sex]) > near(vector, "a #{sex}")
     end
+
+    # A people is looked for in the words of the source only, nobody is judged by looks.
+    def unwanted = @unwanted ||= @task.unwanted.reject { Countries.current.people?(_1) }
 
     def abroad?(vector)
       return false unless @task.unwanted.any? { |words| PLACES.include?(words.downcase) }

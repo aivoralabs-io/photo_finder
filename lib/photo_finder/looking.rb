@@ -29,9 +29,11 @@ module PhotoFinder
 
     def look_at(photos)
       photos = photos.reject { @verdicts.key?(_1.name) || @failed.include?(_1.name) || avoided?(_1) || @used.include?(_1.name) }
-      # no more than half of them for one search: the words of the neighbours need theirs
+      # no more than half of them for one search: the words of the neighbours need theirs; nor for all the searches with the name
+      # of the country
       most = PhotoFinder.config.glances
-      photos.first([most - @verdicts.size, (most / 2.0).ceil].min.clamp(0..)).each_slice(AT_ONCE) do |some|
+      half = (most / 2.0).ceil
+      photos.first([(@at_home ? half : most) - @verdicts.size, half].min.clamp(0..)).each_slice(AT_ONCE) do |some|
         glances(some).each { |photo, vector| judge(photo, vector) }
         break if @verdicts.any? { |_, verdict| verdict.kind == :shows }
       end
@@ -47,6 +49,7 @@ module PhotoFinder
       @looked << photo
     rescue Error => e
       @failed << photo.name
+      count!(e.message, photo)
       @wrong << "#{photo.name}: #{e.message}"
     rescue StandardError => e
       blind(photo, e)
@@ -58,21 +61,46 @@ module PhotoFinder
       photo.doubt = 'the sight failed'
     end
 
-    # Of those as near as the best one the choice goes by the ident, as with the words.
+    # Those of the country first.
     def nearest(kind, all)
       photos = @looked.select { @verdicts[_1.name].kind == kind && !@failed.include?(_1.name) && !@faded.include?(_1.name) }
+      photos.partition { here?(_1) }.flat_map { near_first(_1, all) }
+    end
+
+    # Of those as near as the best one the choice goes by the ident, as with the words.
+    def near_first(photos, all)
       best = photos.map(&:sight).max or return []
       near, others = photos.partition { _1.sight >= best - AS_NEAR }
       by_ident(near, all) + others.sort_by { -_1.sight }
     end
 
-    # The rest for the end: neighbours, then what is nearest, then what was not looked at.
+    # The rest for the end: neighbours, then what is nearest, then what was not looked at, then what seems to show what must not
+    # be there.
     def doubtful(photos)
       photos = (@looked + photos).uniq(&:name).reject { @failed.include?(_1.name) || aged?(_1) }
       photos.sort_by.with_index do |photo, i|
-        [@verdicts[photo.name]&.kind == :neighbour ? 0 : 1, photo.sight ? 0 : 1,
+        kind = @verdicts[photo.name]&.kind
+        [kind == :strange ? 1 : 0, kind == :neighbour ? 0 : 1, here?(photo) ? 0 : 1, photo.sight ? 0 : 1,
          -(photo.sight.to_f + (WORDS * photo.score.to_f)), i]
       end
+    end
+
+    # A photo that comes to be taken without a look, when the task asks for what only a look can tell.
+    def proven!(photo, bytes)
+      return unless @judge&.strict? && bytes && @vectors[photo.name].nil?
+      raise Error, 'not looked at' if (@late += 1) > PhotoFinder.config.glances
+
+      vector = begin
+        @eyes.picture(bytes)
+      rescue StandardError => e
+        blind(photo, e)
+        nil
+      end
+      @vectors[photo.name] = vector
+      return unless vector
+
+      nobody = @judge.somebody!(vector)
+      photo.doubt = @judge.strange(vector) || nobody || photo.doubt
     end
 
     # [[photo, its vector or nil]]; the vectors are kept, for the same photos come for the like tasks.

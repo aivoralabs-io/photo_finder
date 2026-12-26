@@ -23,12 +23,15 @@ module PhotoFinder
     # banks: the order in which the banks are asked, by their keys; those left out are off
     # library: a block given the task; the pictures the application has already, tried before the banks:
     #   [{ 'path' => '/…/cup.jpg', 'page' => 'https://…', 'about' => 'coffee, cup', 'author' => …, 'licence' => … }]
+    # countries: { 'ukraine' => { towns: %w[drohobych], uk: %w[львів] } } or { … => [words] } — by what a source names a country,
+    #   beside the names the gem brings, see Countries
     # exclude: words; a photo whose title or tags have one of them is refused
     # within: seconds for the banks asked together
     # limits: { pixabay: [[50, 60]] } — [[requests, seconds], …] instead of those the gem knows
     # max_bytes: the largest file taken; download_timeout: seconds for one file
     # pause: seconds between two downloads from one host; repeats: seconds before each repeat of one refused as too many
-    # check: a block given the bytes and the extension of a file; false — the next candidate is taken
+    # check: a block given the bytes and the extension of a file and, when it takes three, the Task; false, or a String that says
+    #   why, — the next candidate is taken
     # user_agent: how the application calls itself to the banks: 'my-app/1.0 (+https://…)'; nil — the name and the page of the gem
     # sight: true — the pictures are looked at too, by a small model on this computer, see Sight; an object of your own may
     #   be given instead. false — by the words of the banks only; not set — true when PHOTO_FINDER_SIGHT=1
@@ -37,8 +40,8 @@ module PhotoFinder
     #   a small machine
     # wrap_thread: a block called around the work of each thread of the gem
     # resolver: a block given the name of a host, its addresses; nil — those of the system
-    attr_accessor :keys, :key_store, :folder, :banks, :library, :exclude, :within, :limits, :max_bytes, :download_timeout, :pause,
-                  :repeats, :logger, :check, :wrap_thread, :resolver, :user_agent, :sight, :models,
+    attr_accessor :keys, :key_store, :folder, :banks, :library, :countries, :exclude, :within, :limits, :max_bytes,
+                  :download_timeout, :pause, :repeats, :logger, :check, :wrap_thread, :resolver, :user_agent, :sight, :models,
                   :glances, :sight_threads, :guard, :enough, :locale
     attr_writer :store, :authenticate, :on_attention
 
@@ -46,6 +49,7 @@ module PhotoFinder
       @keys = {}
       @banks = Banks::ORDER
       @exclude = []
+      @countries = {}
       @within = 8
       @limits = {}
       @max_bytes = 40 * 1024 * 1024

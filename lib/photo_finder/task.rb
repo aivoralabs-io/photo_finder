@@ -15,16 +15,23 @@ module PhotoFinder
   #   credit: false                   # true — photos whose author must be named are let in
   #   colours: ['#7a5c3e']            # for the gradient, when nothing is found
   #   opposites: { velcro: laces }    # with the sight: what must not be seen instead of a word of see; the usual ones are known
+  #   country: ukraine               # photos whose source names it come first, those that name another one do not come
+  #   must_show: person              # somebody must be seen on the picture
+  #   not_said: [soldier]            # words the source may not have; the picture is not asked, as it is for not
+  #   not_seen: { strange: [an american flag], own: [a room] }  # with the sight: nearer to one of strange than to all of own —
+  #                                  # taken last and never sure
   #   convert: webp                   # the photo is converted too: webp, or { to: webp, width: 1600, quality: 82 }, see Convert
   class Task
     KEYS = %w[ident see not neighbours context shape min_width min_height avoid kind credit colours opposites
-              convert].freeze
+              country must_show not_said not_seen convert].freeze
     KINDS = %w[photo art history nature space silhouette].freeze
     # the least size of each shape
     SHAPES = { 'wide' => [1200, 600], 'tall' => [700, 900], 'square' => [800, 800], 'any' => [800, 600] }.freeze
     # the sides of the gradient
     DRAWN = { 'wide' => 3 / 2r, 'tall' => 3 / 4r, 'square' => 1r, 'any' => 3 / 2r }.freeze
     LARGEST = 10_000
+    MUST_SHOW = %w[person].freeze
+    NOT_SEEN = %w[strange own].freeze
     IDENT = %r{\A[[:alnum:]_][[:alnum:]_.-]*(/[[:alnum:]_][[:alnum:]_.-]*)*\z}
 
     # A Hash, a Task or the path of a YAML file, whose name is the ident unless it tells another. ident: this one and no other.
@@ -42,7 +49,7 @@ module PhotoFinder
     end
 
     attr_reader :ident, :see, :neighbours, :context, :avoid, :shape, :min_width, :min_height, :kind, :colours, :opposites,
-                :convert
+                :convert, :country, :must_show, :not_said, :not_seen
 
     def initialize(told)
       told = told.transform_keys(&:to_s)
@@ -51,13 +58,15 @@ module PhotoFinder
 
       @told = told.compact
       @see = told['see'].to_s.strip
-      @not, @neighbours, @context, @avoid, @colours = told.values_at('not', 'neighbours', 'context', 'avoid', 'colours').map do
-        list(_1)
-      end
+      @not, @neighbours, @context, @avoid, @colours, @not_said =
+        told.values_at('not', 'neighbours', 'context', 'avoid', 'colours', 'not_said').map { list(_1) }
       @shape = (told['shape'] || 'wide').to_s
       @kind = (told['kind'] || 'photo').to_s
       @credit = told['credit'] == true
       @opposites = opposites!(told['opposites'])
+      @not_seen = not_seen!(told['not_seen'])
+      @must_show = told['must_show']&.to_s
+      @country = country!(told['country'])
       @convert = Convert.told(told['convert'])
       @ident = (told['ident'] || see.downcase.gsub(/[^a-z0-9]+/, '-').gsub(/\A-|-\z/, '')[0, 80]).to_s
       check!
@@ -99,10 +108,31 @@ module PhotoFinder
       value.to_h.to_h { |word, others| [word.to_s, list(others)] }
     end
 
+    # A list alone is what is strange.
+    def not_seen!(value)
+      value = { 'strange' => value } unless value.is_a?(Hash)
+      value = value.transform_keys(&:to_s)
+      unknown = value.keys - NOT_SEEN
+      raise TaskError, "not_seen: #{NOT_SEEN.join(' and ')}, not #{unknown.join(', ')}" if unknown.any?
+
+      lists = NOT_SEEN.to_h { [_1, list(value[_1])] }
+      people = lists.values.flatten.find { Countries.current.people?(_1) }
+      raise TaskError, "not_seen: nobody is judged by looks, put it into not_said: #{people}" if people
+
+      lists
+    end
+
+    def country!(value)
+      return if value.to_s.strip.empty?
+
+      Countries.current.key(value) || raise(TaskError, "no country #{value}: name it in config.countries")
+    end
+
     def check!
       raise TaskError, 'the task does not say what must be seen (see)' if see.empty?
       raise TaskError, "no shape #{shape}: #{SHAPES.keys.join(', ')}" unless SHAPES.key?(shape)
       raise TaskError, "no kind #{kind}: #{KINDS.join(', ')}" unless KINDS.include?(kind)
+      raise TaskError, "must_show: #{MUST_SHOW.join(', ')}" unless must_show.nil? || MUST_SHOW.include?(must_show)
       raise TaskError, "not a name of a file: #{ident.inspect}" unless ident.match?(IDENT)
     end
 
