@@ -20,7 +20,8 @@ module PhotoFinder
     # what a word of the task is compared with, unless the task tells its own (opposites)
     OPPOSITES = {
       'rubber' => %w[leather], 'leather' => %w[canvas], 'suede' => ['shiny leather'], 'felt' => %w[leather],
-      'canvas' => %w[leather], 'velcro' => %w[lace-up], 'sheepskin' => %w[plastic gel foam black], 'wool' => %w[plastic],
+      'canvas' => %w[leather], 'velcro' => %w[lace-up], 'hook and loop' => %w[lace-up],
+      'sheepskin' => %w[plastic gel foam black], 'wool' => %w[plastic],
       'woolen' => %w[plastic], 'fur' => %w[plastic], 'wooden' => %w[metal], 'metal' => %w[wooden], 'stone' => %w[wooden],
       'glass' => %w[plastic], 'paper' => %w[plastic], 'tall' => %w[short], 'high' => %w[low], 'low' => %w[tall],
       'short' => %w[long], 'long' => %w[short], 'round' => %w[square], 'square' => %w[round], 'open' => %w[closed],
@@ -36,6 +37,18 @@ module PhotoFinder
     AGES = { 'young' => %w[old], 'old' => %w[young], 'older' => %w[young], 'elderly' => %w[young], 'senior' => %w[young],
              'middle aged' => %w[young] }.freeze
     SEXES = { 'woman' => 'a man', 'man' => 'a woman', 'girl' => 'a boy', 'boy' => 'a girl' }.freeze
+    # What has a thing with it, and is not made another by it: somebody with a guitar, a room with tables. With anything else it
+    # is a part of the thing: a shoe with a strap.
+    WHO = (%w[person people man men woman women girl boy child children kid baby couple family crowd portrait selfie face] +
+           %w[musician guitarist drummer singer dancer actor artist painter worker builder plumber electrician mechanic welder
+              carpenter craftsman potter shoemaker tailor seamstress hairdresser barber chef cook baker waiter barista seller
+              farmer gardener beekeeper fisherman hunter driver cyclist runner athlete doctor nurse vet veterinarian teacher
+              student pupil reader writer photographer soldier manager courier]).freeze
+    WHERE = %w[room kitchen bedroom bathroom hall library cafe restaurant bar shop market workshop garage factory office studio
+               classroom school hotel hostel apartment house home cottage cabin hut castle church building theater stage museum
+               station corridor lobby staircase balcony terrace attic cellar basement interior yard courtyard garden orchard park
+               street road alley square city town village field meadow farm forest beach river lake sea mountain landscape
+               view].freeze
     # a part of the world that is not wanted is seen by its streets
     PLACES = %w[asia asian japan japanese china chinese vietnam thailand korea india].freeze
     STREETS = ['an asian street', 'a european street'].freeze
@@ -157,19 +170,27 @@ module PhotoFinder
       place if alone && see - near(vector, alone) < SETTING
     end
 
-    # { 'rubber' => ['yellow leather boots'] } of 'yellow rubber boots'; what stands after on, in, at is not of the thing.
+    # { 'rubber' => ['yellow leather boots'] } of 'yellow rubber boots'; what stands after on, in, at is not of the thing, what
+    # stands after with is, but not of a person or a place.
     def pairs(words)
       @pairs ||= {}
       @pairs[words] ||= begin
-        thing = words[/\A.+?(?=\s(?:#{Words::PLACES.join('|')})\s|\z)/i]
+        ends = Words::PLACES - (thing?(words) ? %w[with] : [])
+        thing = words[/\A.+?(?=\s(?:#{ends.join('|')})\s|\z)/i]
         known = OPPOSITES.merge(person ? { 'vintage' => [], 'modern' => [], **AGES } : {}, @task.opposites)
         known.filter_map do |word, others|
-          at = /\b#{Regexp.escape(word)}\b/i
+          at = /\b#{word.split.map { Regexp.escape(_1) }.join('[\s-]')}\b/i
           next if others.empty? || !thing.match?(at)
 
           [word, others.map { |other| words.sub(at) { other } }]
         end.to_h
       end
+    end
+
+    # Neither a person nor a place: 'womens shoes' are a thing, a 'woman portrait' is not.
+    def thing?(words)
+      said = words.downcase.split(/\swith\s/).first.gsub(/\b\w+['’]s?(?=\s)/, '').scan(/[[:alnum:]]+/)
+      !said.intersect?(WHO) && !(WHO + WHERE).include?(Words.asked(words).must.first)
     end
   end
 end

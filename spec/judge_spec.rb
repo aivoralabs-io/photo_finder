@@ -25,10 +25,35 @@ RSpec.describe PhotoFinder::Judge do
     expect(judge({ 'cup on a tall table' => 0.1, 'cup on a short table' => 0.2 }, 'cup on a tall table')).to eq([:shows, nil])
   end
 
+  it 'asks for what a thing has with it too: a shoe with a velcro strap is not one with laces' do
+    velcro = 'shoe with a velcro strap close up'
+    flat = 'womens flat leather shoes with a hook and loop strap on a shelf'
+    laced = { velcro => 0.1, velcro.sub('velcro', 'lace-up') => 0.12, flat => 0.15, flat.sub('hook and loop', 'lace-up') => 0.15,
+              'shoe with a hook-and-loop strap' => 0.1, 'shoe with a lace-up strap' => 0.1 }
+
+    expect(judge(laced, velcro)).to eq([:doubtful, 'not seen: velcro'])
+    expect(judge(laced.merge(velcro => 0.13), velcro)).to eq([:shows, nil])
+    expect(judge(laced, flat)).to eq([:doubtful, 'not seen: hook and loop'])
+    womens = laced.transform_keys { _1.sub('womens', "women's") }
+    expect(judge(womens, flat.sub('womens', "women's"))).to eq([:doubtful, 'not seen: hook and loop'])
+    expect(judge(laced, 'shoe with a hook-and-loop strap')).to eq([:doubtful, 'not seen: hook and loop'])
+    expect(judge({ 'cup with a lid on a tall table' => 0.1, 'cup with a lid on a short table' => 0.2 }, 'cup with a lid on a tall table')).to eq([:shows, nil])
+  end
+
+  it 'does not ask it of what a person holds, nor of what stands in a room' do
+    { 'mechanic with a metal wrench' => %w[metal wooden], 'rustic dining room with wooden tables' => %w[wooden metal],
+      'old street with a red tram' => %w[red blue], 'old house with a wooden gate' => %w[wooden metal] }.each do |see, (word, other)|
+      expect(judge({ see => 0.12, see.sub(word, other) => 0.2 }, see)).to eq([:shows, nil]), see
+    end
+    portrait = { 'woman portrait with a red scarf' => 0.12, 'woman portrait with a blue scarf' => 0.2, 'a woman' => 0.1 }
+    expect(judge(portrait, 'woman portrait with a red scarf')).to eq([:shows, nil])
+  end
+
   it 'takes the opposites the task tells instead of the usual ones' do
     near = { 'shoes with straps' => 0.1, 'shoes with laces' => 0.11, 'black shoes' => 0.1, 'brown shoes' => 0.11 }
 
-    expect(judge(near, 'shoes with straps', opposites: { 'straps' => 'laces' })).to eq([:shows, nil])
+    expect(judge(near, 'shoes with straps')).to eq([:shows, nil])
+    expect(judge(near, 'shoes with straps', opposites: { 'straps' => 'laces' })).to eq([:doubtful, 'not seen: straps'])
     expect(judge(near, 'black shoes', opposites: { 'black' => [] })).to eq([:shows, nil])
     expect(judge(near, 'black shoes')).to eq([:doubtful, 'not seen: black'])
     expect { PhotoFinder::Task.new(see: 'shoes', opposites: 'laces') }.to raise_error(PhotoFinder::TaskError, /opposites/)

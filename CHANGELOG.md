@@ -3,6 +3,12 @@
 The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 0.5.1 - 2026-12-26
+
+- What a thing has with it is judged by the sight too: for *a shoe with a velcro strap* a laced one was sure, for all after *with*
+  was left out. It still is for a person and for a place: *a man with a guitar*, *a room with wooden tables*.
+- *Hook and loop* is known as the opposite of lace-up, as velcro is.
+
 ## 0.5.0 - 2026-12-26
 
 - `country:` of a task and `config.countries`: photos whose source names the country come first, asked with its name; those that
