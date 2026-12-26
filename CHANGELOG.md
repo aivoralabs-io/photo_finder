@@ -3,7 +3,7 @@
 The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
-## 0.5.0 - unreleased
+## 0.5.0 - 2026-12-26
 
 - `country:` of a task and `config.countries`: photos whose source names the country come first, asked with its name; those that
   name another country do not come; one that names none is never sure. The gem brings the names of the countries. Only the words
