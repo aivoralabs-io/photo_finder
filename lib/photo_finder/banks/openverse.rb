@@ -15,7 +15,7 @@ module PhotoFinder
         query = { q: words, license: task.credit? ? 'cc0,pdm,by,by-sa' : 'cc0,pdm', category: 'photograph', size: 'large',
                   page_size: 20 }
         query[:aspect_ratio] = task.shape unless task.shape == 'any'
-        json('/images/', query, headers: { 'Authorization' => "Bearer #{token}" }).fetch('results').map do |one|
+        searched(query).fetch('results').map do |one|
           licence = one['license'].to_s
           licence = "cc-#{licence} #{one['license_version']}".strip unless FREE.include?(licence)
           photo(url: https(one['url']), thumb: one['thumbnail'], width: one['width'], height: one['height'],
@@ -37,6 +37,17 @@ module PhotoFinder
       end
 
       private
+
+      # A token may end before its time: another one is asked for, once.
+      def searched(query)
+        given = token
+        json('/images/', query, headers: bearer(given), token: true)
+      rescue TokenOver
+        TOKENS.synchronize { @token = nil if @token && @token[:value] == given }
+        json('/images/', query, headers: bearer(token))
+      end
+
+      def bearer(token) = { 'Authorization' => "Bearer #{token}" }
 
       # The one there is, while it is good and the key is the same.
       def token

@@ -86,6 +86,70 @@ RSpec.describe PhotoFinder::Banks do
     expect { photo(:openverse, 'tulips') }.to raise_error(PhotoFinder::Error, 'openverse: 404')
   end
 
+  it 'asks Openverse for another token once when the one it has is not taken, and only then calls the key wrong' do
+    bank = described_class[:openverse]
+    bank.instance_variable_set(:@token, nil)
+    token = stub_request(:post, 'https://api.openverse.org/v1/auth_tokens/token/')
+            .to_return(*%w[old new].map { |one| { body: { access_token: one, expires_in: 36_000 }.to_json } })
+    images = %r{api\.openverse\.org/v1/images/}
+    stub_request(:get, images).with(headers: { 'Authorization' => 'Bearer old' }).to_return(status: 401)
+    taken = stub_request(:get, images).with(headers: { 'Authorization' => 'Bearer new' }).to_return(body: { results: [] }.to_json)
+    search = ->(words) { bank.photos(words, PhotoFinder::Task.new(see: words)) }
+
+    expect(search.call('flowers')).to eq([])
+    expect(bank.state[:state]).to eq('on')
+    taken.to_return(status: 401)
+    expect { search.call('roses') }.to raise_error(PhotoFinder::Bank::KeyRefused, /401, refused: is its key right/)
+    expect(token).to have_been_requested.times(3)
+  end
+
+  it 'does not blame the key when a guard before the bank lets no program in, and asks no more for an hour' do
+    described_class[:openverse].instance_variable_set(:@token, nil)
+    guard = stub_request(:post, 'https://api.openverse.org/v1/auth_tokens/token/')
+            .to_return(status: 403, headers: { 'cf-mitigated' => 'challenge' }, body: '<title>Just a moment...</title>')
+
+    expect(described_class[:openverse].check).to eq(:no_answer)
+    PhotoFinder::Rests.forget!(:openverse)
+    expect { photo(:openverse) }.to raise_error(PhotoFinder::Busy, /a guard before the bank .* the key was not looked at/)
+    expect(PhotoFinder::Rests.rest(:openverse)['till']).to be_within(5).of(Time.now.to_i + 3600)
+    expect { photo(:openverse, 'roses') }.to raise_error(PhotoFinder::Busy, /rests until/)
+    expect(guard).to have_been_requested.twice
+  end
+
+  it 'asks Wikimedia Commons one request at a time, and those who waited not at all when it said to rest' do
+    lock = Mutex.new
+    now = most = 0
+    commons = stub_request(:get, /commons\.wikimedia\.org/).to_return do
+      lock.synchronize { most = [most, now += 1].max }
+      sleep(0.1)
+      lock.synchronize { now -= 1 }
+      { body: { query: { pages: {} } }.to_json }
+    end
+    bank = described_class[:wikimedia]
+    search = -> { %w[cup pot jug].map { |words| Thread.new { described_class.together([bank]) { _1.photos(words, PhotoFinder::Task.new(see: words)) }.first } }.map(&:value) }
+
+    expect(search.call.map(&:value)).to eq([[], [], []])
+    expect(most).to eq(1)
+
+    WebMock.reset_executed_requests!
+    PhotoFinder.config.store = PhotoFinder::Store::Memory.new
+    commons.to_return do
+      sleep(0.1)
+      { status: 429, headers: { 'Retry-After' => '400' } }
+    end
+    expect(search.call.map { _1.error.message }).to all(include('429'))
+    expect(commons).to have_been_requested.once
+  end
+
+  it 'keeps to the small limit of Wikimedia Commons while the application does not say how to reach it' do
+    bank = described_class[:wikimedia]
+    expect(bank.limits).to eq([[200, 60]])
+    PhotoFinder.config.user_agent = 'my-app/1.0'
+    expect(bank.limits).to eq([[10, 60]])
+    keys(WIKIMEDIA_CONTACT: 'https://site.test/about')
+    expect(bank.limits).to eq([[200, 60]])
+  end
+
   it 'reads Wikimedia Commons' do
     base = 'https://upload.wikimedia.org/wikipedia/commons'
     page = { title: 'File:Red_flowers.jpg', imageinfo: [{ url: "#{base}/a/ab/F.jpg", thumburl: "#{base}/thumb/a/ab/F.jpg/1920px-F.jpg?utm_source=x", thumbwidth: 1920, thumbheight: 1280,

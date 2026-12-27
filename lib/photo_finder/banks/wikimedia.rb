@@ -6,7 +6,12 @@ module PhotoFinder
     class Wikimedia < Bank
       # one of the widths it keeps
       WIDTH = 1920
-      PAUSE = 1
+      # it asks to wait so long at least when it is overloaded
+      PAUSE = 5
+      # one request at a time is what it lets a program that is not signed in
+      TURN = Mutex.new
+      # of a program that does not say how to reach whoever runs it
+      UNKNOWN = [[10, 60]].freeze
       about title: 'Wikimedia Commons', optional: { 'WIKIMEDIA_CONTACT' => :email }, credit: :by_licence,
             licence: 'the licence of each file', spare: true,
             terms_url: 'https://commons.wikimedia.org/wiki/Commons:Reusing_content_outside_Wikimedia',
@@ -15,14 +20,33 @@ module PhotoFinder
       def found(words, _task)
         query = { action: 'query', format: 'json', generator: 'search', gsrnamespace: 6, gsrsearch: "#{words} filetype:bitmap",
                   gsrlimit: 50, prop: 'imageinfo', iiprop: 'url|size|extmetadata', iiurlwidth: WIDTH }
-        pages = patient(query).dig('query', 'pages').to_h.values.sort_by { _1['index'].to_i }
+        pages = in_turn { patient(query) }.dig('query', 'pages').to_h.values.sort_by { _1['index'].to_i }
         pages.filter_map { |page| (info = Array(page['imageinfo']).first) && read(page, info) }
       end
 
+      def limits = Http.user_agent(URI(base_url).host).match?(%r{@|https?://}) ? super : UNKNOWN
+
       private
 
-      # Its search is often busy for a moment only, which it says with the code 200: asked a few times more.
-      def patient(query, tries: 4)
+      # Whoever waited goes on only if it was not told to rest meanwhile.
+      def in_turn
+        waited = false
+        until TURN.try_lock
+          raise Busy, "#{key}: another search of it goes on" unless time_for?(1)
+
+          waited = true
+          sleep(0.05)
+        end
+        begin
+          awake! if waited
+          yield
+        ensure
+          TURN.unlock
+        end
+      end
+
+      # Its search is often busy, for any request alike, which it says with the code 200: asked once more.
+      def patient(query, tries: 2)
         loop do
           data = json('', query)
           return data unless data['error']

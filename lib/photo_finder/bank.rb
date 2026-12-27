@@ -23,6 +23,8 @@ module PhotoFinder
     # The bank says that the request is wrong, or refuses the key.
     class Rejected < Error; end
     class KeyRefused < Busy; end
+    # The token given by the bank for the key is good no more, the key may be.
+    class TokenOver < Error; end
 
     # what a key is tried with: every bank has it; and for how long
     TRIAL = 'flower'
@@ -156,13 +158,16 @@ module PhotoFinder
     end
 
     # path: after base_url, or a whole address the bank gave.
-    def json(path, query = {}, headers: {}, form: nil, body: nil)
+    # token: true — a token goes with it, TokenOver is raised when it is not taken.
+    def json(path, query = {}, headers: {}, form: nil, body: nil, token: false)
       url = path.start_with?('https://') ? path : base_url + path
       url += "?#{URI.encode_www_form(query)}" if query.any?
 
       take_turn!
       sent = form || body
       response = sent ? Http.request(url, headers: headers, form: form, json: body) : Http.follow(url, headers: headers)
+      raise TokenOver, "#{key}: the token is not taken" if token && response.status == 401
+
       JSON.parse(answered(response))
     rescue *Http::FAILURES => e
       Rests.rest!(key, Rests::SLOW, e.class.name)
@@ -196,6 +201,7 @@ module PhotoFinder
       when 200..299 then response.body.force_encoding(Encoding::UTF_8).scrub
       when 429, 500..599 then busy!(response.status, response.retry_after)
       when 401, 403
+        guarded! if response.headers['cf-mitigated'] == 'challenge'
         # one 403 of a guard before the bank says nothing of the key
         busy!(403, least: Rests::SLOW) if response.status == 403 && Rests.first!(key, 403)
 
@@ -204,6 +210,14 @@ module PhotoFinder
       when 400 then raise Rejected, "#{key}: 400#{': is its key right?' if env.any?}"
       else raise Error, "#{key}: #{response.status}"
       end
+    end
+
+    # Cloudflare before the bank asks whoever comes from this address to prove to be a person with a browser: the bank saw neither
+    # the request nor the key. A program does not answer that; only the bank can let the address in.
+    def guarded!
+      Rests.rest!(key, Rests::REFUSED, '403, a guard before the bank lets no program in from this address')
+      raise Busy, "#{key}: 403, a guard before the bank (Cloudflare) lets no program in from this address, " \
+                  'the key was not looked at'
     end
 
     def busy!(why, seconds = 0, least: Rests::BUSY)

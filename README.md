@@ -384,7 +384,9 @@ One search over many collections of open works.
 4. `OPENVERSE_CLIENT_ID=…` and `OPENVERSE_CLIENT_SECRET=…`
 
 - Base URL: `https://api.openverse.org/v1/`
-- Limits: their pages give no numbers; the gem keeps to 100 requests a minute and 10,000 a day.
+- Limits: 100 requests a minute and 10,000 a day with a confirmed application, as its answers say; without one 10 searches a day.
+- Its guard (Cloudflare) may refuse the address of a server with 403 before the key is looked at. The gem says so and asks again in an
+  hour; only they can let the address in: openverse@wordpress.org.
 - Licence: of each work. Without `credit` only CC0 and public domain are asked for. **Your product must say prominently that it
   uses Openverse** and that Openverse does not endorse it; copying the catalogue is forbidden
   ([terms](https://docs.openverse.org/terms_of_service.html)).
@@ -394,7 +396,8 @@ One search over many collections of open works.
 Cities, food, crafts, machines, nature, history. It is slower, so it is asked when the others have nothing. No key.
 
 - Base URL: `https://commons.wikimedia.org/w/api.php`
-- Limits: 200 requests a minute for a program that says who it is, 10 for one that does not. The gem does; `WIKIMEDIA_CONTACT=…`,
+- Limits: 200 requests a minute for a program that says who it is, 10 for one that does not,
+  one at a time. The gem does, a `user_agent` of your own without an address of a page or a mail does not; `WIKIMEDIA_CONTACT=…`,
   a mail or a page of yours, is added for them alone, as they ask.
 - Licence: of each file ([how to reuse](https://commons.wikimedia.org/wiki/Commons:Reusing_content_outside_Wikimedia)).
 

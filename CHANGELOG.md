@@ -3,6 +3,16 @@
 The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- A 403 of Cloudflare before a bank (`cf-mitigated: challenge`) is told as what it is: the key was not looked at. The bank rests for
+  an hour, and the page of keys no longer calls the key wrong.
+- Openverse: when a token is not taken before its time another one is asked for, once; before, the bank was left for an hour with
+  the same token.
+- Wikimedia Commons: one request at a time, as its rules ask of a program that is not signed in; 10 requests a minute while the
+  application gives neither a page nor a mail in `user_agent` or `WIKIMEDIA_CONTACT`; a search that is too busy is asked once more after
+  five seconds, not three times a second apart.
+
 ## 0.6.0 - 2026-12-26
 
 - Sources of your own: `config.sources.register(:my_library, MyLibrary.new, priority: 10)` adds a library, a folder or another bank,
