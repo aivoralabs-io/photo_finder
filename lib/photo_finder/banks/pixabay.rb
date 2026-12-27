@@ -17,7 +17,7 @@ module PhotoFinder
         orientation = { 'wide' => 'horizontal', 'tall' => 'vertical' }.fetch(task.shape, 'all')
         data = json('/',
                     { key: value('PIXABAY_API_KEY'), q: words[0, 100], image_type: 'photo', orientation: orientation,
-                      per_page: MOST })
+                      safesearch: true, per_page: MOST })
         data.fetch('hits').map do |one|
           sides = one.values_at('imageWidth', 'imageHeight')
           part = [SIDE / sides.max.to_f, 1].min

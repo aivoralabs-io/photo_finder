@@ -65,7 +65,7 @@ RSpec.describe PhotoFinder::Banks do
     answers(pixabay, hits(eve: 'flowers, field'))
 
     expect(told(photo(:pixabay))).to eq(bank: 'pixabay', width: 1280, height: 853, author: 'eve', licence: 'pixabay', page: 'https://pixabay.com/photos/eve/')
-    expect(WebMock).to have_requested(:get, pixabay).with(query: hash_including('key' => 'pixa-secret', 'orientation' => 'horizontal'))
+    expect(WebMock).to have_requested(:get, pixabay).with(query: hash_including('key' => 'pixa-secret', 'orientation' => 'horizontal', 'safesearch' => 'true'))
   end
 
   it 'reads Openverse with one token for many searches, another key — another token' do

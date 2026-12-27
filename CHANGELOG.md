@@ -3,6 +3,10 @@
 The format is that of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 0.6.2 - 2026-12-27
+
+- Pixabay is asked with `safesearch`: photos not suitable for all ages no longer come as candidates.
+
 ## 0.6.1 - 2026-12-27
 
 - A 403 of Cloudflare before a bank (`cf-mitigated: challenge`) is told as what it is: the key was not looked at. The bank rests for
